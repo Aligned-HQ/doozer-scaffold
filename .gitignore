@@ -25,3 +25,6 @@ completed_trajectories/
 
 # Keep generated scientific data out unless it is deliberately vendored.
 task/environment/data/*.generated
+
+# Private authoring evidence stays outside the submission.
+/.review-evidence/

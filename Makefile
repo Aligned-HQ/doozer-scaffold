@@ -7,6 +7,7 @@ setup-check:
 	./scripts/check-setup.sh $(ARGS)
 
 test: runner-test
+	python3 scripts/test_validate_scaffold.py
 	python3 scripts/test_review_rules.py
 	python3 scripts/test_package_submission.py
 	./scripts/test_skill_workflow.sh

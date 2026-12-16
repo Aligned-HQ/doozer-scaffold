@@ -17,7 +17,7 @@ Everything below is installed on the authoring machine only.
 | Python 3.11+ | scaffold scripts and `tomllib` | `brew install python@3.12`, or your distro package |
 | `rich` Python package | runner panels, tables, and transfer progress | `python3 -m pip install -r requirements.txt` |
 | Git, Make, ripgrep | skill wrappers, reviews, repository search | `brew install git make ripgrep` or `sudo apt-get install -y git make ripgrep` |
-| Claude Code or Codex CLI | the task-fixer, task-review, trajectory-review, and final-audit skills | `npm install -g @anthropic-ai/claude-code` or `npm install -g @openai/codex` |
+| Codex CLI | the task-fixer, task-review, trajectory-review, and final-audit skills | `npm install -g @openai/codex` |
 | Workbench runner token | remote Harbor runs | copy `.env.example` to `.env` and paste your `WORKBENCH_RUNNER_TOKEN` |
 
 `setup.sh` covers every row except Docker, the agent CLI, and the token itself,
@@ -82,16 +82,13 @@ python3 -m pip install -r requirements.txt
 
 ## Agent CLI
 
-At least one of Claude Code or Codex must be installed; the task-fixer,
-task-review, trajectory-review, and final-audit wrappers drive them.
+Use Codex with access to `gpt-6.1-sol` for submission. Claude Code is
+optional for local previews.
 
 ```bash
-npm install -g @anthropic-ai/claude-code   # or: curl -fsSL https://claude.ai/install.sh | bash
-npm install -g @openai/codex               # or: brew install codex
+npm install -g @openai/codex
+codex
 ```
-
-Authenticate each CLI once by running it interactively. `check-setup.sh` does
-not authenticate agent CLIs for you.
 
 ## Git, Make, ripgrep, and a hash utility
 

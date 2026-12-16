@@ -61,7 +61,8 @@ When suggesting repairs, use the smallest useful change:
   state that outcome clearly without adding a step-by-step recipe. Do not
   recommend copying verifier-only calibration constants into a concise
   contract when the corresponding domain decision is already named. If a
-  conventional implementation detail is inferable, leave it to the agent.
+  conventional detail is inferable, leave it to the agent rather than
+  prescribing it.
 
 Docker may be inspected when it is useful evidence for a rubric criterion such
 as resource configuration, environment hygiene, or reproducibility. If Docker
@@ -105,24 +106,15 @@ The rubric's `task_name` row uses the older phrase "task folder name." In this
 scaffold, interpret that row as the descriptive portion of `[task].name` after
 the required namespace prefix (for example, `aligned/kinase-pocket-ranking`:
 judge `kinase-pocket-ranking`). Apply the row's concise kebab-case rules to
-that portion, then suggest a correction to `[task].name` if needed. Never satisfy this row by
+that portion, then repair `[task].name` if needed. Never satisfy this row by
 renaming the outer `task/` directory.
 
-Run `./scripts/run-task-review.sh task` from the repository root.
-The wrapper records `Target | task` and writes `skill-reports/task-review.md`.
-
-## Applying the upstream rubric to Doozer
-
-- For `category_and_tags`, interpret the legacy TB-Science classification
-  terms using the allowed fields in `task_toml_schema`. Check that
-  `[metadata].category` is `physical-sciences/materials-science` and the
-  tags describe the actual task. Do not request `domain`, `field` or
-  `subfield` keys. They are unsupported under `task_toml_schema`.
-- For `resource_configuration`, evaluate feasibility within the fixed
-  3600-second agent budget and the declared resources. The example template
-  values in the rubric are illustrative. Assess the actual workload.
-- Score `difficult` from expert judgment and scientific work. The eight-trial
-  Neon gate belongs to trajectory review and adds no scorecard row.
+Run the skill from the repository root with the enclosing task folder, for
+example `tasks/ddp/01-target-identification-validation/ddp-01-001`. The
+wrapper resolves that argument to its `task/` directory and records
+`Target | task` in the report. It writes the report beside the task in
+`<enclosing>/skill-reports/`. Do not rename the canonical `task/` directory or
+hand-edit the report's target.
 
 ## Procedure
 
@@ -133,7 +125,8 @@ The wrapper records `Target | task` and writes `skill-reports/task-review.md`.
    - `task.toml` (metadata, timeouts, resources)
    - `instruction.md` (the contract presented to the agent)
    - `solution/solve.sh` and the script(s) it invokes (`solve.py`, etc.)
-   - `solution/process.md` for the substantive workflow required by `instruction_minimality`
+   - `solution/process.md` if present, referenced, or needed to understand the
+     solution workflow
    - `tests/test.sh` and the verifier (`test_outputs.py`, etc.)
    - `environment/Dockerfile` and a directory listing of `environment/`
    - any recent oracle logs for this task under `jobs/oracle-batch/` if they
@@ -276,16 +269,12 @@ The wrapper records `Target | task` and writes `skill-reports/task-review.md`.
    valid value satisfying the relevant domain constraint may be a sufficient
    operationalization. Do not fail alignment solely because the verifier does
    not prove global maximality or optimality unless optimization itself is the
-   stated objective or changes the decision. Apply `outcome_verified` to
-   reject tests that require one tool or procedure even when a competent
-   solver might naturally choose it.
+   stated objective or changes the decision.
 7. **Consider the real workflow.** For scientific criteria, identify the likely
    researcher, setting, decision, and meaningful judgment from the task files.
    Use that context as evidence for the rubric criterion, but do not create a
    separate practitioner score or fail a task merely because its data are
-   synthetic or its analysis has one coherent method. Under
-   `deterministic_reproducible`, check that synthetic observations are
-   deterministic and the author documents why suitable real data is unavailable.
+   synthetic or its analysis has one coherent method.
 8. **Score each criterion.** For each rubric entry, decide one of:
    - `PASS` — meets the guidance.
    - `FAIL` — clearly violates the guidance in a material way. Quote the
@@ -307,9 +296,9 @@ The wrapper records `Target | task` and writes `skill-reports/task-review.md`.
 ## Scorecard format
 
 ```
-**Status:** <PASS|FAIL>
-
 # Task review: <task-folder-path>
+
+**Status:** <PASS|FAIL>
 
 **Total:** <N> criteria reviewed — PASS: <P> | FAIL: <F> | N/A: <A>.
 
@@ -363,19 +352,15 @@ clear, material violation; otherwise give credit for a natural, solvable task.
   pass/fail assertion should map to an outcome in the instruction, but do not
   require the prompt to spell out each operational cutoff, solver tolerance,
   integration routine, uncertainty algorithm, library, or routine
-  serialization choice. Under `structured_data_schema`, require the exact
-  schema in `instruction.md` or a clearly referenced public specification.
-  Examples and inferred conventions cannot replace that schema. Require
-  output filenames explicitly in `instruction.md`. Directly graded numerical
-  values need matching acceptance tolerances or precision in the instruction.
-  If a test forces one method, a contradictory outcome,
+  serialization choice. If a test forces one method, a contradictory outcome,
   an undisclosed deliverable, or a non-inferable field, fail the relevant
   criterion and suggest simplifying the test or stating the needed outcome
   explicitly.
 - **Solvable, solution quality, and reviewability**: Confirm that the supplied
   solution genuinely derives the result, dependencies and data are available,
   and the files give enough scientific context to understand the work. Do not
-  require additional artifacts beyond the task and rubric.
+  invent a required process file or other artifact unless the criterion or task
+  explicitly calls for it.
 - **Outcome verification**: Grade the end state and decision, not the route.
   Accept scientifically defensible alternatives whose intermediate values
   differ within the task's legitimate variation.
@@ -408,9 +393,8 @@ clear, material violation; otherwise give credit for a natural, solvable task.
   fair. Necessary domain facts, outcome-level definitions, units, principal
   decision criteria, and output requirements are not spoonfeeding. Remove the
   expected answer and reference-solution recipe, but do not punish a task for
-  keeping operational cutoffs private when competent readings converge or
-  the verifier accepts them all. Apply `well_specified` for time-budgeted
-  optimization objectives and directly graded values. Do not punish an agent for making a
+  keeping exact operational cutoffs in the verifier when the associated
+  domain decisions are stated. Do not punish an agent for making a
   reasonable choice of method or routine output details.
 - **Metadata, resources, explanations, names, and optional README**: Check the
   specific rubric language and judge whether the values are plausible and

@@ -231,16 +231,10 @@ else
     fi
 fi
 
-agent_found=""
-for agent_command in claude codex; do
-    if command -v "$agent_command" >/dev/null 2>&1; then
-        agent_found="${agent_found} ${agent_command}"
-    fi
-done
-if [[ -n "$agent_found" ]]; then
-    info "Agent CLI:${agent_found}"
+if command -v codex >/dev/null 2>&1; then
+    info "Codex is installed for submission reviews."
 else
-    note_manual 'Install an agent CLI: npm install -g @anthropic-ai/claude-code   (or: npm install -g @openai/codex)'
+    note_manual 'Install Codex for submission reviews with npm install -g @openai/codex'
 fi
 
 for tool in git make rg; do

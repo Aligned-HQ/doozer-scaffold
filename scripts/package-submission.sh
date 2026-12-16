@@ -63,6 +63,8 @@ release="$(python3 -I "$SCRIPT_DIR/review_rules.py" check)" || die "unverified r
 mkdir "$STAGING_DIR"
 cp -R "${REPO_ROOT}/task" "$STAGING_DIR/task"
 cp -R "${REPO_ROOT}/trajectories" "$STAGING_DIR/trajectories"
+task_digest="$(python3 -I "$SCRIPT_DIR/review_rules.py" task-hash --task "$STAGING_DIR/task")" ||
+    die "could not hash staged task"
 mkdir "$STAGING_DIR/skill-reports"
 for skill in task-fixer task-review trajectory-review final-audit; do
     report="$REPO_ROOT/skill-reports/$skill.md"
@@ -70,6 +72,11 @@ for skill in task-fixer task-review trajectory-review final-audit; do
     cp "$report" "$STAGING_DIR/skill-reports/"
     grep -Fxq "| Rules SHA-256 | \`$release\` |" "$STAGING_DIR/skill-reports/$skill.md" ||
         die "missing or outdated review rules in $report"
+    if [[ "$skill" != task-fixer ]]; then
+        sed '/^## /q' "$STAGING_DIR/skill-reports/$skill.md" |
+            grep -Fx "| Task SHA-256 | \`$task_digest\` |" >/dev/null ||
+            die "task changed or missing task hash in $report"
+    fi
 done
 
 if [[ -e "$SUBMISSION_DIR" || -L "$SUBMISSION_DIR" ]]; then

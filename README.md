@@ -146,19 +146,16 @@ cd aligned_doozer_task
 
 Install the following:
 
-1. **An agent CLI** - Claude Code or Codex. The task-fixer, task-review, and
-   trajectory-review and final-audit steps drive one of them. Either is fine; installing both
-   lets you switch with `--runner`.
+1. **Codex CLI** runs all four submission reviews with `gpt-6.1-sol` and
+   medium reasoning. Sign in with an account that can use this model.
 
    ```bash
-   npm install -g @anthropic-ai/claude-code   # or: curl -fsSL https://claude.ai/install.sh | bash
-   npm install -g @openai/codex               # or: brew install codex
+   npm install -g @openai/codex
+   codex
    ```
 
-   Run it once interactively to sign in. If you already have one installed, make
-   sure it is current - `claude update` / `codex update` - since the skill
-   wrappers need a recent CLI and will tell you the exact version to upgrade to
-   if yours is too old.
+   Use `--runner claude` only for local previews. A preview replaces the
+   corresponding report. Rerun with Codex before submission.
 
 2. **Docker** - Docker Desktop on macOS or Windows, Docker Engine on Linux:
    <https://docs.docker.com/get-started/get-docker/>. Start it and leave it
@@ -440,7 +437,7 @@ hand.
 
 ## 5. Run the task-fixer script
 
-Run `task-fixer` after the first complete edit of the task. The fixer runs your agent (Claude Code or Codex) inside a wrapper and should
+Run `task-fixer` after the first complete edit of the task. The fixer runs Codex inside a wrapper and should
 survey the entire task and correct only task-local reproducibility and
 reviewability issues:
 
@@ -470,7 +467,7 @@ The agent will print out its work to the console but may look at times like its 
 
 ## 6. Run the task-review script
 
-Run `task-review` after the fixer. Like the `task-fixer` it runs your agent (Claude Code or Codex) inside a wrapper. It must read every criterion in the
+Run `task-review` after the fixer. Like the `task-fixer` it runs Codex inside a wrapper. It must read every criterion in the
 repository rubric and provide a PASS / FAIL / N/A scorecard with file-and-line
 evidence. Pay particular attention to:
 
@@ -500,6 +497,9 @@ evidence. Pay particular attention to:
 ./scripts/run-task-review.sh task
 ```
 
+For an imported task, preserve its [private review evidence](docs/skill-reports.md#private-review-evidence)
+before running the review. Keep it outside the task and submission.
+
 ## 7. Edit until task-review passes
 
 If the review reports a failure, edit the task files to address the cited
@@ -510,7 +510,7 @@ handling, rerun `task-fixer` before running `task-review` again.
 Each wrapper overwrites its Markdown result in `skill-reports/` and updates the
 single `skill-status.md` file. The status is `Run` while the skill is executing,
 then `Pass` or `Fail` when it finishes. Reports include the UTC timestamps,
-runner, target, skill and rules release hashes, exit code and final verdict. Verification
+model, reasoning effort, target, task, rubric, skill and release hashes, exit code and final verdict. Verification
 requires passing task-fixer → task-review → trajectory-review → final-audit
 reports in that order. These files
 are compliance evidence rather than a tamper-proof
@@ -570,7 +570,7 @@ After the Harbor campaign completes, review the archived trajectory:
 ./scripts/run-trajectory-review.sh trajectories
 ```
 
-Claude Code or Codex reviews the Neon evidence. A task that depends on a
+Codex reviews the Neon evidence. A task that depends on a
 runtime scientific lookup fails review. Ignore unrelated provider outages.
 If a verifier rejects a scientifically defensible result, repair the contract
 or verifier and rerun the workflow.

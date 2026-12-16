@@ -17,6 +17,10 @@ echo -e '[environment]\nnetwork_mode = "no-network"' > task/task.toml
 cat > codex <<'STUB'
 #!/usr/bin/env bash
 if [[ "$*" == *--help* ]]; then exit 0; fi
+[[ "$*" == *'--model gpt-6.1-sol --config model_reasoning_effort="medium"'* ]] || exit 2
+if [[ "$*" == *"Run the local task-review skill"* ]]; then
+    [[ "$*" == *'.review-evidence/'* && "$*" == *'Overlap alone'* ]] || exit 3
+fi
 echo '**Status:** PASS'
 echo 'Fixture evidence'
 STUB
@@ -29,8 +33,16 @@ for skill in task-fixer task-review trajectory-review final-audit; do
     grep -q 'Fixture evidence' "skill-reports/$skill.md"
 done
 ./scripts/verify-skill-runs.sh --trajectory trajectories
+echo changed > task/instruction.md
+if ./scripts/verify-skill-runs.sh > check.log; then exit 1; fi
+grep -q 'task-review: task changed' check.log
+rm task/instruction.md
 cp skill-reports/task-review.md saved.md
-sed -i '/Rules SHA-256/d' skill-reports/task-review.md
+for field in 'Codex model' 'Codex reasoning effort' 'Rubric SHA-256' 'Task SHA-256'; do
+    grep -v "$field" saved.md > skill-reports/task-review.md
+    if ./scripts/verify-skill-runs.sh > check.log; then exit 1; fi
+done
+grep -v 'Rules SHA-256' saved.md > skill-reports/task-review.md
 if ./scripts/verify-skill-runs.sh > check.log; then exit 1; fi
 grep -q 'missing or outdated approved rules hash' check.log
 mv saved.md skill-reports/task-review.md

@@ -17,6 +17,41 @@ the final contract audit before upload. Packaging copies only these files.
 - `trajectory-review.md`
 - `final-audit.md`
 
+## Private review evidence
+
+When importing a synth-pipeline task, keep the matching supporting files from
+the original run's `skill-reports/` in the gitignored `.review-evidence/`
+directory at the repository root. The reviewer also reads them in their
+original location. Keep them out of `task/` and `trajectories/`.
+
+```bash
+mkdir -p .review-evidence
+for file in data-provenance.md verifier-probes.md task-design-preflight.json docker-validation.md; do
+    if [ -f "$SOURCE_REPORTS/$file" ]; then
+        cp "$SOURCE_REPORTS/$file" .review-evidence/
+    fi
+done
+```
+
+Set `SOURCE_REPORTS` to the local source report directory before copying.
+Check that the evidence matches this task revision. Record any differences.
+For a new task, document sources and any reasons for using synthetic data
+in `.review-evidence/data-provenance.md`. Include only actual probe results.
+
+## Review identity
+
+All four wrappers use Codex `gpt-6.1-sol` with medium reasoning for submission.
+An explicit Claude run provides a local preview. Each Codex report records
+the requested settings, rubric digest and task digest. The fixer records its
+output task. Later reviews reject task changes during a run. Verification and
+packaging compare the reviewed task against the current task from task-review
+onward. If you edit the task, rerun the affected reviews in order.
+
+The task digest covers sorted relative file paths and file contents. It ignores
+top-level runner logs and output, Python caches and macOS Finder metadata.
+A change to private evidence alone requires a fresh review even though the task
+digest does not cover it.
+
 ## Approved rules
 
 Before starting or resuming a campaign, Harbor downloads a release from
@@ -24,7 +59,8 @@ Before starting or resuming a campaign, Harbor downloads a release from
 with the URL can read it without a Google login. Keep this bucket exclusively
 for public review rules. Never put task data, reports or credentials there.
 
-Each release contains the four skill instructions, the task-fixer dependency
+Each release contains the four skill instructions, the Doozer review context,
+the task-fixer dependency
 helper and `task_implementation.toml`. The runner verifies the SHA-256 pinned
 in `scripts/review_rules.py` before parsing the response. It restores missing
 or modified files, including both CLI mirrors. A failed download or integrity
