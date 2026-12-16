@@ -243,7 +243,7 @@ sha256_file() {
 
 SKILL_SHA256="$(sha256_file "$SKILL_FILE")" || die "could not calculate the skill hash"
 
-REVIEW_MODEL=gpt-6.1-sol
+REVIEW_MODEL=gpt-6.3-astra
 REVIEW_EFFORT=medium
 RUBRIC_SHA256="$(sha256_file "$REPO_ROOT/task_implementation.toml")" || die "could not hash rubric"
 TASK_DIR="$TARGET_ABS"

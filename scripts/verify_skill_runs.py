@@ -148,9 +148,9 @@ def parse_report(path: Path, skill: str, errors: list[str]) -> Report | None:
         return None
 
     if (report_field(rows, "Runner") != "codex"
-            or report_field(rows, "Codex model") != "gpt-6.1-sol"
+            or report_field(rows, "Codex model") != "gpt-6.3-astra"
             or report_field(rows, "Codex reasoning effort") != "medium"):
-        errors.append(f"{path}: submission requires Codex gpt-6.1-sol with medium reasoning")
+        errors.append(f"{path}: submission requires Codex gpt-6.3-astra with medium reasoning")
     report_skill = report_field(rows, "Skill") or ""
     if report_skill != skill:
         errors.append(f"{path}: report names skill {report_skill!r}, expected {skill!r}")

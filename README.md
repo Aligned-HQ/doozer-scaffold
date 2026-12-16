@@ -146,7 +146,7 @@ cd aligned_doozer_task
 
 Install the following:
 
-1. **Codex CLI** runs all four submission reviews with `gpt-6.1-sol` and
+1. **Codex CLI** runs all four submission reviews with `gpt-6.3-astra` and
    medium reasoning. Sign in with an account that can use this model.
 
    ```bash

@@ -17,7 +17,7 @@ echo -e '[environment]\nnetwork_mode = "no-network"' > task/task.toml
 cat > codex <<'STUB'
 #!/usr/bin/env bash
 if [[ "$*" == *--help* ]]; then exit 0; fi
-[[ "$*" == *'--model gpt-6.1-sol --config model_reasoning_effort="medium"'* ]] || exit 2
+[[ "$*" == *'--model gpt-6.3-astra --config model_reasoning_effort="medium"'* ]] || exit 2
 if [[ "$*" == *"Run the local task-review skill"* ]]; then
     [[ "$*" == *'.review-evidence/'* && "$*" == *'Overlap alone'* ]] || exit 3
 fi

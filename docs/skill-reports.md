@@ -40,7 +40,7 @@ in `.review-evidence/data-provenance.md`. Include only actual probe results.
 
 ## Review identity
 
-All four wrappers use Codex `gpt-6.1-sol` with medium reasoning for submission.
+All four wrappers use Codex `gpt-6.3-astra` with medium reasoning for submission.
 An explicit Claude run provides a local preview. Each Codex report records
 the requested settings, rubric digest and task digest. The fixer records its
 output task. Later reviews reject task changes during a run. Verification and

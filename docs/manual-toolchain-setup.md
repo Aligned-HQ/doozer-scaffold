@@ -82,7 +82,7 @@ python3 -m pip install -r requirements.txt
 
 ## Agent CLI
 
-Use Codex with access to `gpt-6.1-sol` for submission. Claude Code is
+Use Codex with access to `gpt-6.3-astra` for submission. Claude Code is
 optional for local previews.
 
 ```bash
