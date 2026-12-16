@@ -125,18 +125,11 @@ Screen the workflow early to check that it requires expert judgment.
    difficulty. Fix the prompt and rerun before concluding anything.
 
 
-## 1. Proposal
+## 1. Claim a Materials Discovery task
 
-Before building the submission, iterate on the task proposal in
-[Aligned Workbench](https://workbench.alignedhq.ai):
-
-1. Open the **Doozer Campaign** queue and claim a task in the scientific
-   domain of your screened workflow.
-2. Open the claimed task, paste the task you want to author into the **Task
-   proposal** text box, and request a proposal review.
-3. Read the expert feedback, revise the proposal, and request another review.
-   Iterate until you believe the task is well-scoped, scientifically
-   meaningful, and likely to pass before you build the submission.
+Open the Doozer campaign in [Aligned Workbench](https://workbench.alignedhq.ai)
+and claim a task. The task opens directly to the submission upload. Build and
+review your bundle locally before uploading it in step 12.
 
 ## 2. Clone the repository
 
@@ -211,8 +204,7 @@ If the setup script cannot run on your workstation, see the
 
 Before writing files, name the real practitioner, the decision they face, and
 what they would do differently under the possible results. Each task should
-represent a realistic computational workflow in the scientific domain you
-claimed. The work should plausibly take an expert several focused hours because of judgment, competing explanations or methods, uncertainty, and
+represent a realistic Materials Discovery workflow. The work should plausibly take an expert several focused hours because of judgment, competing explanations or methods, uncertainty, and
 validation, not because of formatting or a large number of routine commands.
 
 The task should have:
