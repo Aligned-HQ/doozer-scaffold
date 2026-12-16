@@ -6,7 +6,7 @@ artifacts = [
 ]
 
 [task]
-name = "aligned/replace_me_materials-discovery"
+name = "aligned/materials-discovery"
 description = "Starter template for a reproducible Materials Discovery task; replace the placeholder contract before use."
 
 [metadata]

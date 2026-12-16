@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-from review_rules import FILES, RELEASE, destinations
+from review_rules import FILES, RELEASE, destinations, task_hash
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPORTS = {"task-fixer.md", "task-review.md", "trajectory-review.md", "final-audit.md"}
@@ -27,9 +27,12 @@ def make_fixture(root: Path, rewards: dict[str, list[int]]) -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(SCRIPT_DIR.parent / name, target)
     (root / "task").mkdir()
+    (root / ".review-evidence").mkdir()
+    (root / ".review-evidence/data-provenance.md").write_text("private")
+    digest = task_hash(root / "task")
     (root / "skill-reports").mkdir()
     for name in REPORTS | {"debug.log", "extra.md", ".gitkeep"}:
-        (root / "skill-reports" / name).write_text(f"{name}\n| Rules SHA-256 | `{RELEASE}` |\n")
+        (root / "skill-reports" / name).write_text(f"{name}\n| Rules SHA-256 | `{RELEASE}` |\n| Task SHA-256 | `{digest}` |\n")
     trajectories = root / "trajectories"
     trajectories.mkdir()
     (trajectories / "README.md").write_text("trajectory fixture\n", encoding="utf-8")
@@ -121,6 +124,13 @@ def check_packaging_reports_hard_failure_but_continues() -> None:
         assert (root / "submission/trajectories").is_dir()
         assert {p.name for p in (root / "submission/skill-reports").iterdir()} == REPORTS
         assert not (root / "harbor-jobs").exists()
+        assert not (root / "submission/.review-evidence").exists()
+        changed = root / "task/instruction.md"
+        changed.write_text("updated")
+        stale = subprocess.run([str(root / "scripts/package-submission.sh")], cwd=root,
+                               text=True, input="yes\n", capture_output=True)
+        assert stale.returncode and "task changed" in stale.stderr
+        changed.unlink()
         (root / "skill-reports/task-review.md").write_text("unverified")
         rejected = subprocess.run(
             [str(root / "scripts/package-submission.sh")], cwd=root,

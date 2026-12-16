@@ -7,6 +7,8 @@
 # too. Without them tests/test.sh dies on "No module named pytest" and the task
 # is rejected before a single check runs.
 FROM --platform=linux/amd64 python:3.12-slim
+# Harbor checks python3 with PATH=/usr/bin:/bin.
+RUN ln -sf /usr/local/bin/python3 /usr/bin/python3
 
 ENV WORKSPACE_DIR=/workspace \
     DATA_DIR=/workspace/data \

@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from check_trajectory_pass_rate import collect_trajectory_counts, PassRateError, check_gate
-from review_rules import RELEASE, SKILLS, RulesError, bundle, verify
+from review_rules import RELEASE, SKILLS, RulesError, bundle, task_hash, verify
 
 VALID_STATUSES = {"Not Run", "Run", "Pass", "Fail"}
 
@@ -28,6 +28,8 @@ class Report:
     started: datetime
     ended: datetime
     skill_sha256: str
+    task_sha256: str
+    rubric_sha256: str
     path: Path
 
 
@@ -145,6 +147,10 @@ def parse_report(path: Path, skill: str, errors: list[str]) -> Report | None:
         errors.append(f"{path}: missing report fields: {', '.join(missing)}")
         return None
 
+    if (report_field(rows, "Runner") != "codex"
+            or report_field(rows, "Codex model") != "gpt-6.3-astra"
+            or report_field(rows, "Codex reasoning effort") != "medium"):
+        errors.append(f"{path}: submission requires Codex gpt-6.3-astra with medium reasoning")
     report_skill = report_field(rows, "Skill") or ""
     if report_skill != skill:
         errors.append(f"{path}: report names skill {report_skill!r}, expected {skill!r}")
@@ -169,6 +175,8 @@ def parse_report(path: Path, skill: str, errors: list[str]) -> Report | None:
         target=report_field(rows, "Target") or "",
         started=started,
         ended=ended,
+        task_sha256=report_field(rows, "Task SHA-256") or "",
+        rubric_sha256=report_field(rows, "Rubric SHA-256") or "",
         skill_sha256=report_field(rows, "Skill SHA-256") or "",
         path=path,
     )
@@ -240,8 +248,14 @@ def main() -> int:
         release = bundle(root)
         verify(release)
         rules = json.loads(release)
+        rubric_digest = hashlib.sha256(rules["task_implementation.toml"].encode()).hexdigest()
     except (OSError, RulesError, ValueError, RuntimeError) as exc:
         print(f"Skill report check: FAIL. Unverified review rules: {exc}")
+        return 1
+    try:
+        task_digest = task_hash(task_path) if task_path and task_path.is_dir() else ""
+    except (OSError, RulesError) as exc:
+        print(f"Skill report check: FAIL. Cannot hash task: {exc}")
         return 1
     current_hashes = {
         skill: hashlib.sha256(rules[f".agents/skills/{skill}/SKILL.md"].encode()).hexdigest()
@@ -257,6 +271,12 @@ def main() -> int:
         report = parse_report(report_path, skill, errors)
         if report is None:
             continue
+        if report.rubric_sha256 != rubric_digest:
+            errors.append(f"{skill}: incorrect rubric hash")
+        if not re.fullmatch("[a-f0-9]{64}", report.task_sha256):
+            errors.append(f"{skill}: invalid task hash")
+        elif skill != "task-fixer" and report.task_sha256 != task_digest:
+            errors.append(f"{skill}: task changed since review")
         reports[skill] = report
         row = status_rows.get(skill)
         if row is None:

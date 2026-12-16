@@ -11,12 +11,13 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "d8d9eaf301ff04e58b380aa446caa49ca699890131548857fc29f602b89fecfe"
+RELEASE = "ec24b0a44fe62a22b51c8d0146ad79638e1e22afe5a36636142e1e37b80dd735"
 URL = f"https://storage.googleapis.com/workbench-688ed-doozer-review-rules/releases/{RELEASE}.json"
 MAX_BYTES = 1024 * 1024
 SKILLS = ("task-fixer", "task-review", "trajectory-review", "final-audit")
 FILES = (
     "task_implementation.toml",
+    ".agents/skills/task-review/DOOZER.md",
     *(f".agents/skills/{skill}/SKILL.md" for skill in SKILLS),
     ".agents/skills/task-fixer/scripts/vendor_offline_dependencies.py",
 )
@@ -85,11 +86,38 @@ def install(root: Path, data: bytes) -> None:
     verify(bundle(root))
 
 
+def task_hash(root: Path) -> str:
+    """Digest task paths and bytes, independent of mtimes and the checkout path."""
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if relative.parts[0] in {".runner-logs", "output"} or "__pycache__" in relative.parts:
+            continue
+        if path.name == ".DS_Store" or path.suffix in {".pyc", ".pyo"}:
+            continue
+        if path.is_symlink():
+            raise RulesError(f"cannot fingerprint linked task path: {relative}")
+        if path.is_dir():
+            continue
+        if not path.is_file():
+            raise RulesError(f"invalid task file: {relative}")
+        digest.update(relative.as_posix().encode() + b"\0")
+        with path.open("rb") as stream:
+            digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return digest.hexdigest()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("sync", "ensure", "check", "build"))
+    parser.add_argument("action", choices=("sync", "ensure", "check", "build", "task-hash"))
+    parser.add_argument("--task", type=Path, default=ROOT / "task")
     args = parser.parse_args()
     try:
+        if args.action == "task-hash":
+            if not args.task.is_dir():
+                raise RulesError(f"missing task directory: {args.task}")
+            print(task_hash(args.task))
+            return 0
         if args.action == "build":
             sys.stdout.buffer.write(bundle(ROOT))
             return 0

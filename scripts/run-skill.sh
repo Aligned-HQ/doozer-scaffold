@@ -19,7 +19,7 @@ Skills:
   final-audit         Audit the final task contract and trajectory evidence.
 
 Options:
-  --runner codex|claude|auto  Agent CLI to use (default: auto).
+  --runner codex|claude|auto  Codex for submission, Claude for local previews.
   --target PATH               Explicit target path.
   --docker-access auto|on|off Allow the skill to reach Docker (default: auto).
   --dry-run                   Record the command without invoking an agent.
@@ -108,10 +108,8 @@ case "$RUNNER" in
     auto)
         if command -v codex >/dev/null 2>&1; then
             RUNNER="codex"
-        elif command -v claude >/dev/null 2>&1; then
-            RUNNER="claude"
         else
-            die "no supported agent CLI found; install codex or claude"
+            die "install Codex for submission or use --runner claude for local previews"
         fi
         ;;
     codex|claude)
@@ -151,6 +149,7 @@ case "$RUNNER" in
         RUNNER_BIN="$(command -v codex)"
         ;;
     claude)
+        printf 'Preview only. Rerun with Codex before submitting.\n' >&2
         SKILL_ROOT="${REPO_ROOT}/.claude/skills"
         RUNNER_BIN="$(command -v claude)"
         ;;
@@ -192,7 +191,7 @@ runner_help_text() {
 require_runner_flags() {
     local help_text required=() missing=() flag
     if [[ "$RUNNER" = codex ]]; then
-        required=(--ask-for-approval --sandbox --skip-git-repo-check --cd)
+        required=(--model --config --ask-for-approval --sandbox --skip-git-repo-check --cd)
     else
         required=(--print --no-session-persistence --permission-mode --add-dir)
         ((CLAUDE_ALLOW_DANGEROUS)) && required+=(--allow-dangerously-skip-permissions)
@@ -244,6 +243,15 @@ sha256_file() {
 
 SKILL_SHA256="$(sha256_file "$SKILL_FILE")" || die "could not calculate the skill hash"
 
+REVIEW_MODEL=gpt-6.3-astra
+REVIEW_EFFORT=medium
+RUBRIC_SHA256="$(sha256_file "$REPO_ROOT/task_implementation.toml")" || die "could not hash rubric"
+TASK_DIR="$TARGET_ABS"
+if [[ "$SKILL" = trajectory-review ]]; then TASK_DIR="$REPO_ROOT/task"; fi
+task_digest() {
+    python3 -I "$RULES_SCRIPT" task-hash --task "$TASK_DIR"
+}
+TASK_SHA256="$(task_digest)" || die "could not hash task"
 REPORT_DIR="${REPO_ROOT}/skill-reports"
 STATUS_FILE="${REPO_ROOT}/skill-status.md"
 REPORT_REL="skill-reports/${SKILL}.md"
@@ -489,6 +497,14 @@ write_report() {
         printf '| Run ID | `%s` |\n' "$RUN_ID"
         printf '| Skill | `%s` |\n' "$SKILL"
         printf '| Runner | `%s` |\n' "$RUNNER"
+        if [[ "$RUNNER" = codex ]]; then
+            printf '| Codex model | `%s` |\n' "$REVIEW_MODEL"
+            printf '| Codex reasoning effort | `%s` |\n' "$REVIEW_EFFORT"
+        else
+            printf '| Claude model | `CLI default` |\n| Claude reasoning effort | `CLI default` |\n'
+        fi
+        printf '| Rubric SHA-256 | `%s` |\n' "$RUBRIC_SHA256"
+        printf '| Task SHA-256 | `%s` |\n' "$TASK_SHA256"
         printf '| Docker access | `%s` |\n' "$DOCKER_ACCESS"
         printf '| Codex sandbox | `%s` |\n' "$CODEX_SANDBOX"
         printf '| Claude permission mode | `%s` |\n' "$CLAUDE_PERMISSION_MODE"
@@ -556,6 +572,10 @@ finalize() {
 trap finalize EXIT
 trap 'RUN_STATUS=INTERRUPTED; EXIT_CODE=130; exit 130' INT TERM
 
+REVIEW_CONTEXT=""
+if [[ "$SKILL" = task-review ]]; then
+    REVIEW_CONTEXT="$(cat "$SKILL_ROOT/task-review/DOOZER.md")" || die "missing review context"
+fi
 PROMPT=$(cat <<EOF
 Run the local ${SKILL} skill for the authoring project.
 
@@ -564,6 +584,8 @@ ${SKILL_FILE}
 
 Apply the skill to this target:
 ${TARGET_ABS}
+
+${REVIEW_CONTEXT}
 
 Doozer assignment: Materials Discovery, subdomain_id physical-sciences/materials-science.
 
@@ -623,6 +645,8 @@ invoke_runner() {
         "$RUNNER_BIN" \
             --ask-for-approval never \
             exec \
+            --model "$REVIEW_MODEL" \
+            --config "model_reasoning_effort=\"$REVIEW_EFFORT\"" \
             -C "$REPO_ROOT" \
             --sandbox "$CODEX_SANDBOX" \
             --skip-git-repo-check \
@@ -672,6 +696,15 @@ EXIT_CODE="$(sed -n '1p' "$AGENT_EXIT_TMP")"
 if ! prepare_report_outputs "$OUTPUT_TMP"; then
     cp "$OUTPUT_TMP" "$FINAL_OUTPUT_TMP" || true
     cp "$OUTPUT_TMP" "$STATUS_OUTPUT_TMP" || true
+fi
+
+if ! finished_task="$(task_digest)"; then
+    EXIT_CODE=1
+elif [[ "$SKILL" = task-fixer ]]; then
+    TASK_SHA256="$finished_task"
+elif [[ "$TASK_SHA256" != "$finished_task" ]]; then
+    printf 'ERROR: task changed during review. Rerun the skill.\n' >&2
+    EXIT_CODE=1
 fi
 
 if ! verified_release="$(python3 -I "$RULES_SCRIPT" check)" || [[ "$verified_release" != "$RULES_SHA256" ]]; then

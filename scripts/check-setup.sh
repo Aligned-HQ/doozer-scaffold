@@ -212,7 +212,7 @@ fi
 CLAUDE_KNOWN_GOOD_VERSION="2.1.220"
 CODEX_KNOWN_GOOD_VERSION="0.145.0"
 CLAUDE_REQUIRED_FLAGS=(--print --no-session-persistence --permission-mode --add-dir --allow-dangerously-skip-permissions)
-CODEX_REQUIRED_FLAGS=(--ask-for-approval --sandbox --skip-git-repo-check --cd)
+CODEX_REQUIRED_FLAGS=(--model --config --ask-for-approval --sandbox --skip-git-repo-check --cd)
 
 agent_missing_flags() {
     local command_name="$1"
@@ -231,11 +231,11 @@ agent_missing_flags() {
     printf '%s' "${missing[*]:-}"
 }
 
-agent_count=0
+codex_ready=0
 for agent_command in codex claude; do
     agent_path="$(command_path "$agent_command")"
     if [[ -z "$agent_path" ]]; then
-        warn_check "Agent CLI: ${agent_command} is not installed." "Install Codex or Claude Code; at least one supported agent CLI is required."
+        warn_check "Agent CLI: ${agent_command} is not installed." "Codex is required for submission. Claude Code is optional."
         continue
     fi
     agent_version="$(command_version "$agent_command")"
@@ -247,7 +247,7 @@ for agent_command in codex claude; do
         agent_upgrade="Upgrade it with 'claude update' (or: npm install -g @anthropic-ai/claude-code@latest); claude ${CLAUDE_KNOWN_GOOD_VERSION} is known good."
     fi
     if [[ -z "$agent_missing" ]]; then
-        agent_count=$((agent_count + 1))
+        if [[ "$agent_command" = codex ]]; then codex_ready=1; fi
         pass_check "Agent CLI: ${agent_command} at ${agent_path} (${agent_version})"
     else
         warn_check \
@@ -255,8 +255,8 @@ for agent_command in codex claude; do
             "${agent_upgrade} Then rerun ./scripts/check-setup.sh."
     fi
 done
-if ((agent_count == 0)); then
-    fail_check "Agent CLI: no installed Claude Code or Codex supports the flags the skill wrappers use." "Install or upgrade one: 'claude update' / npm install -g @anthropic-ai/claude-code@latest, or 'codex update' / npm install -g @openai/codex@latest."
+if ((codex_ready == 0)); then
+    fail_check "Codex is required for submission reviews." "Install or update with npm install -g @openai/codex@latest."
 fi
 
 harbor_path="$(command_path harbor)"
