@@ -329,7 +329,9 @@ the produced files and check them. The scaffold's `task/tests/test.sh` already
 runs pytest and records the score, so leave it alone unless you have a reason.
 If you do change it, keep its isolation preamble: it deletes any stale
 `reward.txt` and `reward.json`, changes into `/tests`, clears `PYTHONPATH`, sets
-`HOME=/root` and `PYTHONNOUSERSITE=1`, and runs `python3 -I -m pytest`. The
+`HOME=/root` and `PYTHONNOUSERSITE=1`, refuses to grade a symlinked output, and
+runs `python3 -I -m pytest`. Open files in your tests only by absolute path
+(`OUTPUT_DIR`, `TESTS_DIR`), because they run from `/tests`. The
 verifier runs as root right after the agent, and without those lines a
 `/workspace/pytest.py`, a `.pth` file in the agent's user site, or a reward file
 the agent wrote can decide the score.

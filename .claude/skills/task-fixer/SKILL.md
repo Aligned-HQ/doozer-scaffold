@@ -160,7 +160,12 @@ runs pytest, `test.sh` must:
 2. `cd /tests`, writing reward `0` and exiting non-zero if that fails;
 3. `unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTEST_ADDOPTS PYTEST_PLUGINS`;
 4. `export HOME=/root PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1`;
-5. invoke pytest as `python3 -I -m pytest` (also for any `--help` plugin probe),
+5. refuse to grade, writing reward `0`, if the output directory is a symbolic
+   link or contains one. The agent owns `/workspace/output`, so a link there
+   to a fixture that appears at grading time (for example
+   `/tests/data/expected.json`) would let the root verifier compare the answer
+   key with itself;
+6. invoke pytest as `python3 -I -m pytest` (also for any `--help` plugin probe),
    never as a bare `pytest` or a plain `python3 -m pytest`.
 
 ```bash
@@ -171,11 +176,29 @@ rm -f "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json"
 if ! cd "${TESTS_DIR}"; then echo "0" > "${LOG_DIR}/reward.txt"; exit 1; fi
 unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTEST_ADDOPTS PYTEST_PLUGINS
 export HOME=/root PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+REWARD_PATH="${LOG_DIR}/reward.txt"
+OUTPUT_DIR="${OUTPUT_DIR:-/workspace/output}"
+if [ -L "${OUTPUT_DIR}" ] || [ -n "$(find -P "${OUTPUT_DIR}" -type l -print -quit 2>/dev/null)" ]; then
+    echo "agent output contains a symbolic link; refusing to grade" >&2
+    echo "0" > "${REWARD_PATH}"
+    exit 1
+fi
 python3 -I -m pytest -p no:cacheprovider "${TESTS_DIR}/test_outputs.py" -rA ...
 ```
 
 This is the only content edit allowed in `tests/test.sh`. Keep the existing
 test files, pytest arguments, log paths, and reward logic.
+
+**Check the verifier for working-directory dependence first.** `cd /tests` and
+`python3 -I` change the working directory and drop it from `sys.path`. Before
+you apply the preamble, read `tests/test.sh` and every verifier Python file for
+relative file paths (for example `open("output/result.json")`,
+`Path("data/...")`, `pd.read_csv("expected.csv")`, or `os.getcwd()`) and for
+imports of modules that are not under `/tests` or installed in the image. If you
+find any, do not apply the preamble: you may not edit verifier logic, and the
+preamble would make the reference score 0. Report each file and line as an
+author blocker saying the verifier must use absolute paths built from
+`OUTPUT_DIR`, `TESTS_DIR`, or `Path(__file__).parent`.
 
 The preamble hides `PYTHONPATH`, `PYTHONUSERBASE`, and every user site, so a
 verifier that worked only because of them now fails. Before you apply it, find
@@ -629,8 +652,9 @@ satisfy a rubric phrase such as "meaningful task name."
      executable, as must `test.sh`;
    - `test.sh` must remove stale `reward.txt`/`reward.json`, `cd /tests`, clear
      `PYTHONPATH`, set `HOME=/root` and `PYTHONNOUSERSITE=1`, and run
-     `python3 -I -m pytest`. Apply the preamble if it is missing (see "Isolate
-     the verifier entrypoint"), and make sure pytest and every verifier import
+     `python3 -I -m pytest`, and refuse to grade a symlinked output. Apply the
+     preamble if it is missing and the verifier uses only absolute paths (see
+     "Isolate the verifier entrypoint"), and make sure pytest and every verifier import
      are in the system site-packages, so `python3 -I` can import them;
    - the final image must match the "Locked-down directories" table. Fix the
      Dockerfile when it does not.

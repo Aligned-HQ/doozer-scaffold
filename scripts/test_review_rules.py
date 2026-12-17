@@ -21,7 +21,7 @@ def main() -> None:
     )
     upstream = ROOT / ".agents/skills/task-review/SKILL.md"
     assert hashlib.sha256(upstream.read_bytes()).hexdigest() == (
-        "61c5fd1295c8e277af5496b4974209cfba060f1a4b49340b8253d930d3fa8b6b"
+        "217f95d56335639c9f77c402c464ddb3aa8dbdb62c1aca16fb83cf5259ae24db"
     ), "Keep the revision-6 skill intact. Put Doozer context in DOOZER.md."
     criteria = tomllib.loads(rubric.decode())["criteria"]
     assert len({row["name"] for row in criteria}) == len(criteria)

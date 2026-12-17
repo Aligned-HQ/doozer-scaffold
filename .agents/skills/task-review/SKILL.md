@@ -382,8 +382,9 @@ clear, material violation; otherwise give credit for a natural, solvable task.
   shortcuts. Keep security findings strict, but do not turn normal scientific
   implementation choices into security findings. Fail reward tampering paths:
   a `tests/test.sh` that does not remove stale `reward.txt`/`reward.json`,
-  `cd /tests`, clear `PYTHONPATH`, set `HOME=/root` and `PYTHONNOUSERSITE=1`, and
-  run `python3 -I -m pytest`; or a Dockerfile that gives `agent` ownership of
+  `cd /tests`, clear `PYTHONPATH`, set `HOME=/root` and `PYTHONNOUSERSITE=1`,
+  refuse to grade when the output directory is or contains a symbolic link, and
+  run `python3 -I -m pytest`; a verifier that opens files by relative path; or a Dockerfile that gives `agent` ownership of
   `/logs`, `/logs/verifier`, `/logs/artifacts`, `/tests`, or `/workspace/data`, or
   leaves `/` or any directory at `777`, or makes `/workspace` itself agent-owned
   or world-writable (it must be `root:agent` `1775`). Only `/logs/agent`,

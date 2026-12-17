@@ -23,6 +23,16 @@ export HOME=/root
 export PYTHONNOUSERSITE=1
 export PYTHONDONTWRITEBYTECODE=1
 
+# The agent owns the output directory. A symbolic link there (or the directory
+# itself replaced by one) could point at a private fixture that appears only
+# at grading time, so graded outputs must be regular files.
+OUTPUT_DIR="${OUTPUT_DIR:-/workspace/output}"
+if [ -L "${OUTPUT_DIR}" ] || [ -n "$(find -P "${OUTPUT_DIR}" -type l -print -quit 2>/dev/null)" ]; then
+    echo "agent output contains a symbolic link; refusing to grade" >&2
+    echo "0" > "${REWARD_PATH}"
+    exit 1
+fi
+
 # -I: ignore PYTHON* variables and the user site, and keep the working
 # directory off sys.path.
 if python3 -I -m pytest --help 2>/dev/null | grep -q -- "--ctrf"; then
