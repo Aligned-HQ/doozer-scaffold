@@ -37,6 +37,37 @@ class Response:
 
 
 class HarborRunnerResilienceTests(unittest.TestCase):
+    def test_system_python_uses_project_venv_once(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(MODULE.os, "execv") as execute:
+            root = Path(tmp)
+            python = root / ".venv/bin/python3"
+            python.parent.mkdir(parents=True)
+            python.symlink_to(sys.executable)
+            (root / ".venv/pyvenv.cfg").touch()
+            with patch.object(sys, "prefix", sys.base_prefix):
+                MODULE.use_project_python(root)
+                execute.assert_called_once_with(str(python), [str(python), *sys.argv])
+                execute.reset_mock()
+                with patch.object(sys, "executable", str(python)):
+                    MODULE.use_project_python(root)
+            with patch.object(sys, "prefix", str(root / "custom")):
+                MODULE.use_project_python(root)
+            execute.assert_not_called()
+
+    def test_live_dashboard_only_on_interactive_console(self):
+        for interactive in (True, False):
+            console = SimpleNamespace(is_terminal=True, is_interactive=interactive)
+            with patch.object(MODULE, "runner_console", return_value=console), \
+                    patch.object(MODULE, "Live") as live, \
+                    patch.object(MODULE, "_poll_remote_status_loop") as poll:
+                MODULE.poll_remote_status(
+                    "https://example.test", "run", None, minimum_delay=1,
+                    maximum_delay=2, progress_interval=30, agent_order=None,
+                    state_path=Path("state.json"), state={},
+                )
+                self.assertIs(poll.call_args.kwargs["live"], live.return_value if interactive else None)
+                self.assertEqual(live.called, interactive)
+
     def test_no_submission_when_rule_sync_fails(self):
         with patch.object(MODULE.subprocess, "run", return_value=SimpleNamespace(returncode=1)) as sync, \
                 patch.object(MODULE, "run_remote") as submit:

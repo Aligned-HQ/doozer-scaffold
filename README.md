@@ -169,7 +169,7 @@ Install the following:
 
 ```bash
 ./scripts/setup.sh          # add --yes to accept the documented installs
-source .venv/bin/activate   # in every new shell
+source .venv/bin/activate   # optional for the runner
 ```
 
 `setup.sh` does the rest: it selects a Python 3.11+ interpreter (preferring
@@ -180,8 +180,10 @@ token into that file as `WORKBENCH_RUNNER_TOKEN=<token>`.
 Anything it could not do for you is printed at the end as a `STEPS LEFT FOR YOU`
 list. It is safe to rerun, and it reuses an existing environment.
 
-Activation matters: `harbor_runner.py` runs under the `python3` on your `PATH`,
-so `check-setup.sh` warns when `.venv` exists but is not active.
+When launched from system Python, `harbor_runner.py` automatically uses
+the project's `.venv`. If you use a custom virtual environment, activate it first.
+Run the command directly in an interactive terminal to see the live dashboard.
+Piping or redirecting stdout produces plain progress logs.
 
 ### 3.3 Verify
 

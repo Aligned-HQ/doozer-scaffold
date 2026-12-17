@@ -113,6 +113,18 @@ except ImportError:  # pragma: no cover - exercised only on minimal host install
 RICH_AVAILABLE = Console is not None
 
 
+def use_project_python(root: Path) -> None:
+    """Use setup.sh's interpreter when launched from a system Python shell."""
+    if sys.prefix != sys.base_prefix:
+        return  # Honor an explicitly selected virtual environment.
+    venv = root / ".venv"
+    python = venv / "bin" / "python3"
+    # Compare invocation paths, since a venv Python often links to /usr/bin/python3.
+    if (Path(sys.executable) != python and (venv / "pyvenv.cfg").is_file()
+            and os.access(python, os.X_OK)):
+        os.execv(str(python), [str(python), *sys.argv])
+
+
 def runner_console(stream: object | None = None, *, stderr: bool = False) -> object | None:
     """Return a Rich console bound to the requested stream when Rich is installed."""
     if not RICH_AVAILABLE:
@@ -1490,7 +1502,7 @@ def print_remote_progress(
             agent_order=agent_order,
         )
         console = runner_console()
-        if console is not None and getattr(console, "is_terminal", False):
+        if console is not None and getattr(console, "is_interactive", False):
             console.print(
                 remote_progress_table(
                     status,
@@ -1670,7 +1682,13 @@ def poll_remote_status(
 ) -> dict[str, object]:
     """Poll remote status with one in-place live table on interactive terminals."""
     console = runner_console()
-    if Live is not None and console is not None and getattr(console, "is_terminal", False):
+    if console is None and sys.stdout.isatty():
+        print(
+            f"Live dashboard unavailable: {sys.executable} could not import Rich. "
+            "Run ./scripts/setup.sh before the next campaign. Using plain progress.",
+            file=sys.stderr,
+        )
+    if Live is not None and console is not None and getattr(console, "is_interactive", False):
         live = Live(console=console, refresh_per_second=4, transient=False)
         with live:
             return _poll_remote_status_loop(
@@ -7152,6 +7170,7 @@ def handle_sigterm(_signum: int, _frame: object) -> None:
 
 
 if __name__ == "__main__":
+    use_project_python(Path(__file__).resolve().parent)
     signal.signal(signal.SIGTERM, handle_sigterm)
     exit_code = 1
     try:
