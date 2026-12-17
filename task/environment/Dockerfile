@@ -45,7 +45,9 @@ COPY data/ ${DATA_DIR}/
 # /solution (the sandbox writes the solution there as this user) and
 # /logs/agent. /, /logs, /logs/verifier, /logs/artifacts and /tests stay
 # root:root 0755, and /workspace/data stays root-owned and read-only so the
-# inputs are still the shipped ones at grading time: an
+# inputs are still the shipped ones at grading time. /workspace itself is
+# root:agent 1775: the agent can add files there, but the sticky bit stops it
+# moving data/ aside and replacing it. An
 # agent-owned /logs lets the solver pre-write reward.json, and an agent-owned
 # /tests lets it plant a conftest.py that pytest loads as root. Never chmod 777
 # a directory. Keep this block after every COPY into these paths.
@@ -55,9 +57,11 @@ RUN useradd --create-home --home-dir /opt/agent --shell /bin/bash agent \
     && chown root:root / /logs ${LOG_DIR} /logs/artifacts ${TESTS_DIR} \
     && chmod 0755 / /logs ${LOG_DIR} /logs/artifacts ${TESTS_DIR} \
     && chown -R agent:agent ${WORKSPACE_DIR} ${SOLUTION_DIR} /logs/agent \
+    && chown root:agent ${WORKSPACE_DIR} \
+    && chmod 1775 ${WORKSPACE_DIR} \
     && chown -R root:root ${DATA_DIR} \
     && chmod -R u=rwX,go=rX ${DATA_DIR} \
-    && chmod 0755 ${WORKSPACE_DIR} ${OUTPUT_DIR} ${SOLUTION_DIR} /logs/agent
+    && chmod 0755 ${OUTPUT_DIR} ${SOLUTION_DIR} /logs/agent
 
 ENV HOME=/opt/agent
 USER agent

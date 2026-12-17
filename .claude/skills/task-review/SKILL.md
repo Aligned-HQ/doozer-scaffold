@@ -385,8 +385,9 @@ clear, material violation; otherwise give credit for a natural, solvable task.
   `cd /tests`, clear `PYTHONPATH`, set `HOME=/root` and `PYTHONNOUSERSITE=1`, and
   run `python3 -I -m pytest`; or a Dockerfile that gives `agent` ownership of
   `/logs`, `/logs/verifier`, `/logs/artifacts`, `/tests`, or `/workspace/data`, or
-  leaves `/` or any directory at `777`. Only `/logs/agent`, the rest of
-  `/workspace`, and `/solution` may be agent-owned.
+  leaves `/` or any directory at `777`, or makes `/workspace` itself agent-owned
+  or world-writable (it must be `root:agent` `1775`). Only `/logs/agent`,
+  `/workspace/output`, and `/solution` may be agent-owned.
 - **Difficulty, novelty, agentic work, and scientific grounding**: Ask whether
   a real researcher could plausibly give this prompt to an agent and use the
   result. Credit meaningful domain judgment, interpretation, validation, and

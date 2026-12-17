@@ -125,8 +125,9 @@ these paths and immediately before `USER agent`, set:
 | `/logs`, `/logs/verifier`, `/logs/artifacts` | `root:root` | `0755` |
 | `/logs/agent` | `agent:agent` | `0755` |
 | `/tests` | `root:root` | `0755` |
+| `/workspace` (the directory itself) | `root:agent` | `1775` (group-writable, sticky) |
 | `/workspace/data` (recursive) | `root:root` | directories `0755`, files `0644` |
-| `/workspace` (except `/workspace/data`) and `/solution` (recursive ownership) | `agent:agent` | `0755` on `/workspace`, `/workspace/output`, `/solution` |
+| `/workspace/output`, other `/workspace` subdirectories, `/solution` (recursive) | `agent:agent` | `0755` on `/workspace/output` and `/solution` |
 
 ```dockerfile
 RUN mkdir -p /workspace/data /workspace/output /solution /tests \
@@ -134,16 +135,19 @@ RUN mkdir -p /workspace/data /workspace/output /solution /tests \
     && chown root:root / /logs /logs/verifier /logs/artifacts /tests \
     && chmod 0755 / /logs /logs/verifier /logs/artifacts /tests \
     && chown -R agent:agent /workspace /solution /logs/agent \
+    && chown root:agent /workspace \
+    && chmod 1775 /workspace \
     && chown -R root:root /workspace/data \
     && chmod -R u=rwX,go=rX /workspace/data \
-    && chmod 0755 /workspace /workspace/output /solution /logs/agent
+    && chmod 0755 /workspace/output /solution /logs/agent
 ```
 
 Repair these defects whenever you find them: `chown -R agent ... /logs` (the
 solver can pre-write `reward.json`), an agent-owned `/logs/verifier` or `/tests`
 (the solver can plant a `conftest.py`), `chmod 777` or `a+w` on `/` or any
 system directory, any recursive `chmod -R 777`, an agent-writable
-`/workspace/data` (the solver could rewrite the inputs before grading), and
+`/workspace/data`, an agent-owned or world-writable `/workspace` (the solver
+could rewrite the inputs, or `mv` `data/` aside and replace it, before grading), and
 `/workspace` or `/solution` ownership or modes that differ from the table. Every task gets the same layout.
 
 **Isolate the verifier entrypoint.** `tests/test.sh` runs as root after the
@@ -176,8 +180,9 @@ test files, pytest arguments, log paths, and reward logic.
 The preamble hides `PYTHONPATH`, `PYTHONUSERBASE`, and every user site, so a
 verifier that worked only because of them now fails. Before you apply it, find
 where the image installs pytest and each verifier import. Move any install that
-uses `--user`, `--target`, a `PYTHONPATH`-only directory, or a virtualenv that
-the bare `python3` does not select into the final image's system site-packages
+uses `--user`, `--target`, a `PYTHONPATH`-only directory, or only a virtualenv
+(even one put on `PATH` with `ENV`; Harbor may run `test.sh` with a minimal
+`PATH`) into the final image's system site-packages
 (`python3 -m pip install --no-cache-dir --no-index --find-links=... ` as root).
 This is a Dockerfile edit, so it is in scope. Then confirm
 `env -i PATH=/usr/bin:/bin HOME=/root python3 -I -c 'import pytest, <verifier modules>'`
@@ -445,8 +450,8 @@ satisfy a rubric phrase such as "meaningful task name."
      workspace and output directories, using exactly the "Locked-down
      directories" layout: `/`, `/logs`, `/logs/verifier`, `/logs/artifacts`,
      and `/tests` are `root:root` `0755`, `/workspace/data` is root-owned and
-     read-only; only `/logs/agent`, the rest of `/workspace`, and `/solution` are
-     owned by `agent`. Never `chown` all of `/logs` to `agent`
+     read-only, `/workspace` itself is `root:agent` `1775`; only `/logs/agent`,
+     `/workspace/output`, and `/solution` are owned by `agent`. Never `chown` all of `/logs` to `agent`
      and never `chmod 777` a directory;
    - install dependencies and prepare permissions as root, then end the final
      runtime stage of `environment/Dockerfile` with `USER agent`. Keep
