@@ -41,9 +41,11 @@ RUN python -m pip install --no-cache-dir --no-index \
 COPY data/ ${DATA_DIR}/
 
 # The agent runs as the unprivileged user below; the verifier then runs as root
-# in the same container. The agent may write only /workspace, /solution (the
-# sandbox writes the solution there as this user) and /logs/agent. /, /logs,
-# /logs/verifier, /logs/artifacts and /tests stay root:root 0755: an
+# in the same container. The agent may write only /workspace (not its data/),
+# /solution (the sandbox writes the solution there as this user) and
+# /logs/agent. /, /logs, /logs/verifier, /logs/artifacts and /tests stay
+# root:root 0755, and /workspace/data stays root-owned and read-only so the
+# inputs are still the shipped ones at grading time: an
 # agent-owned /logs lets the solver pre-write reward.json, and an agent-owned
 # /tests lets it plant a conftest.py that pytest loads as root. Never chmod 777
 # a directory. Keep this block after every COPY into these paths.
@@ -53,6 +55,8 @@ RUN useradd --create-home --home-dir /opt/agent --shell /bin/bash agent \
     && chown root:root / /logs ${LOG_DIR} /logs/artifacts ${TESTS_DIR} \
     && chmod 0755 / /logs ${LOG_DIR} /logs/artifacts ${TESTS_DIR} \
     && chown -R agent:agent ${WORKSPACE_DIR} ${SOLUTION_DIR} /logs/agent \
+    && chown -R root:root ${DATA_DIR} \
+    && chmod -R u=rwX,go=rX ${DATA_DIR} \
     && chmod 0755 ${WORKSPACE_DIR} ${OUTPUT_DIR} ${SOLUTION_DIR} /logs/agent
 
 ENV HOME=/opt/agent

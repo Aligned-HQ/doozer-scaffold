@@ -397,7 +397,8 @@ private fixtures, expected outputs, and solution files out of the image. A local
 
 Keep the scaffold's permission block at the end of `environment/Dockerfile`.
 `/`, `/logs`, `/logs/verifier`, `/logs/artifacts` and `/tests` stay `root:root`
-mode `0755`. Only `/logs/agent`, `/workspace` and `/solution` belong to the
+mode `0755`, and `/workspace/data` stays root-owned and read-only to the agent.
+Only `/logs/agent`, the rest of `/workspace` and `/solution` belong to the
 `agent` user. Never give the agent all of `/logs`, which lets it pre-write
 `reward.json`, and never `chmod 777` a directory.
 

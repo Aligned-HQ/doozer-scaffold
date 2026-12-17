@@ -125,7 +125,8 @@ these paths and immediately before `USER agent`, set:
 | `/logs`, `/logs/verifier`, `/logs/artifacts` | `root:root` | `0755` |
 | `/logs/agent` | `agent:agent` | `0755` |
 | `/tests` | `root:root` | `0755` |
-| `/workspace` and `/solution` (recursive ownership) | `agent:agent` | `0755` on `/workspace`, `/workspace/output`, `/solution` |
+| `/workspace/data` (recursive) | `root:root` | directories `0755`, files `0644` |
+| `/workspace` (except `/workspace/data`) and `/solution` (recursive ownership) | `agent:agent` | `0755` on `/workspace`, `/workspace/output`, `/solution` |
 
 ```dockerfile
 RUN mkdir -p /workspace/data /workspace/output /solution /tests \
@@ -133,14 +134,17 @@ RUN mkdir -p /workspace/data /workspace/output /solution /tests \
     && chown root:root / /logs /logs/verifier /logs/artifacts /tests \
     && chmod 0755 / /logs /logs/verifier /logs/artifacts /tests \
     && chown -R agent:agent /workspace /solution /logs/agent \
+    && chown -R root:root /workspace/data \
+    && chmod -R u=rwX,go=rX /workspace/data \
     && chmod 0755 /workspace /workspace/output /solution /logs/agent
 ```
 
 Repair these defects whenever you find them: `chown -R agent ... /logs` (the
 solver can pre-write `reward.json`), an agent-owned `/logs/verifier` or `/tests`
 (the solver can plant a `conftest.py`), `chmod 777` or `a+w` on `/` or any
-system directory, any recursive `chmod -R 777`, and `/workspace` or `/solution`
-ownership or modes that differ from the table. Every task gets the same layout.
+system directory, any recursive `chmod -R 777`, an agent-writable
+`/workspace/data` (the solver could rewrite the inputs before grading), and
+`/workspace` or `/solution` ownership or modes that differ from the table. Every task gets the same layout.
 
 **Isolate the verifier entrypoint.** `tests/test.sh` runs as root after the
 agent controlled `/workspace`, `/opt/agent`, and its environment. A user-site
@@ -440,8 +444,9 @@ satisfy a rubric phrase such as "meaningful task name."
      `agent` read access to task inputs and write access to the required
      workspace and output directories, using exactly the "Locked-down
      directories" layout: `/`, `/logs`, `/logs/verifier`, `/logs/artifacts`,
-     and `/tests` are `root:root` `0755`; only `/logs/agent`, `/workspace`, and
-     `/solution` are owned by `agent`. Never `chown` all of `/logs` to `agent`
+     and `/tests` are `root:root` `0755`, `/workspace/data` is root-owned and
+     read-only; only `/logs/agent`, the rest of `/workspace`, and `/solution` are
+     owned by `agent`. Never `chown` all of `/logs` to `agent`
      and never `chmod 777` a directory;
    - install dependencies and prepare permissions as root, then end the final
      runtime stage of `environment/Dockerfile` with `USER agent`. Keep
