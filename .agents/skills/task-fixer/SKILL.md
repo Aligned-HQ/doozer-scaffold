@@ -167,7 +167,17 @@ python3 -I -m pytest -p no:cacheprovider "${TESTS_DIR}/test_outputs.py" -rA ...
 ```
 
 This is the only content edit allowed in `tests/test.sh`. Keep the existing
-test files, pytest arguments, log paths, and reward logic. If the verifier
+test files, pytest arguments, log paths, and reward logic.
+
+The preamble hides `PYTHONPATH`, `PYTHONUSERBASE`, and every user site, so a
+verifier that worked only because of them now fails. Before you apply it, find
+where the image installs pytest and each verifier import. Move any install that
+uses `--user`, `--target`, a `PYTHONPATH`-only directory, or a virtualenv that
+the bare `python3` does not select into the final image's system site-packages
+(`python3 -m pip install --no-cache-dir --no-index --find-links=... ` as root).
+This is a Dockerfile edit, so it is in scope. Then confirm
+`env -i PATH=/usr/bin:/bin HOME=/root python3 -I -c 'import pytest, <verifier modules>'`
+succeeds in the built image as root, or report the check as pending for the Docker stage. If the verifier
 imports a helper from `/workspace` or another agent-writable path, report it as
 a blocker for the author; do not move the helper yourself.
 
@@ -610,7 +620,8 @@ satisfy a rubric phrase such as "meaningful task name."
    - `test.sh` must remove stale `reward.txt`/`reward.json`, `cd /tests`, clear
      `PYTHONPATH`, set `HOME=/root` and `PYTHONNOUSERSITE=1`, and run
      `python3 -I -m pytest`. Apply the preamble if it is missing (see "Isolate
-     the verifier entrypoint");
+     the verifier entrypoint"), and make sure pytest and every verifier import
+     are in the system site-packages, so `python3 -I` can import them;
    - the final image must match the "Locked-down directories" table. Fix the
      Dockerfile when it does not.
 
