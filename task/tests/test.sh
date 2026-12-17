@@ -20,9 +20,18 @@ REWARD_PATH="${LOG_DIR}/reward.txt"
 # real or effective UID from /proc/PID/status: the /proc/PID owner can read
 # root for a process that made itself non-dumpable. PID 1 is skipped, and a
 # stopped keepalive does not end the container. If anything agent-owned is
-# still running after the last pass, refuse to grade.
-AGENT_UID=$(id -u agent 2>/dev/null || true)
-if [ -n "${AGENT_UID}" ]; then
+# still running after the last pass, or there is no agent account to isolate,
+# refuse to grade. Freezing needs root; run as any other user it would stop
+# this script, and such a run is not isolated from the agent anyway.
+if [ "$(id -u)" != 0 ]; then
+    echo "test.sh is not running as root; skipping the agent-process freeze" >&2
+elif ! AGENT_UID=$(id -u agent 2>/dev/null); then
+    echo "no agent account to isolate; refusing to grade" >&2
+    mkdir -p "${LOG_DIR}"
+    rm -rf "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json"
+    echo "0" > "${LOG_DIR}/reward.txt"
+    exit 1
+else
     all_stopped=0
     for _ in $(seq 1 30); do
         all_stopped=1

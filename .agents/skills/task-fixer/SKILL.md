@@ -161,7 +161,9 @@ runs pytest, `test.sh` must:
    inherited `PATH` never runs as root;
 2. freeze every process whose real or effective UID (from `/proc/PID/status`)
    is `agent`'s, except PID 1, with `SIGSTOP`, and write reward `0` and exit
-   if any is still running after the last pass, so a
+   if any is still running after the last pass or there is no `agent` account.
+   Freeze only when `test.sh` runs as root (a non-root run would stop itself),
+   so a
    background job cannot change the output or logs during grading. Stop, do not
    kill: Harbor's keepalive may run as `agent`, and a stopped keepalive does
    not end the container;
@@ -191,9 +193,18 @@ LOG_DIR="${LOG_DIR:-/logs/verifier}"
 # real or effective UID from /proc/PID/status: the /proc/PID owner can read
 # root for a process that made itself non-dumpable. PID 1 is skipped, and a
 # stopped keepalive does not end the container. If anything agent-owned is
-# still running after the last pass, refuse to grade.
-AGENT_UID=$(id -u agent 2>/dev/null || true)
-if [ -n "${AGENT_UID}" ]; then
+# still running after the last pass, or there is no agent account to isolate,
+# refuse to grade. Freezing needs root; run as any other user it would stop
+# this script, and such a run is not isolated from the agent anyway.
+if [ "$(id -u)" != 0 ]; then
+    echo "test.sh is not running as root; skipping the agent-process freeze" >&2
+elif ! AGENT_UID=$(id -u agent 2>/dev/null); then
+    echo "no agent account to isolate; refusing to grade" >&2
+    mkdir -p "${LOG_DIR}"
+    rm -rf "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json"
+    echo "0" > "${LOG_DIR}/reward.txt"
+    exit 1
+else
     all_stopped=0
     for _ in $(seq 1 30); do
         all_stopped=1
