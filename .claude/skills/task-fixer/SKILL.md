@@ -156,44 +156,68 @@ agent controlled `/workspace`, `/opt/agent`, and its environment. A user-site
 `/workspace/pytest.py` can replace pytest or the verifier's imports. Before it
 runs pytest, `test.sh` must:
 
-1. freeze every process owned by `agent` except PID 1 with `SIGSTOP`, so a
+1. `export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`
+   before calling any tool, so an agent-owned `python3`, `find`, or `tee` on an
+   inherited `PATH` never runs as root;
+2. freeze every process whose real or effective UID (from `/proc/PID/status`)
+   is `agent`'s, except PID 1, with `SIGSTOP`, and write reward `0` and exit
+   if any is still running after the last pass, so a
    background job cannot change the output or logs during grading. Stop, do not
    kill: Harbor's keepalive may run as `agent`, and a stopped keepalive does
    not end the container;
-2. `mkdir -p` the log directory and `rm -rf` its `reward.txt`, `reward.json`,
+3. `mkdir -p` the log directory and `rm -rf` its `reward.txt`, `reward.json`,
    and `pytest.log` (a planted directory survives `rm -f`, and the root `tee`
    would follow a symlinked log);
-3. `cd /tests`, writing reward `0` and exiting non-zero if that fails;
-4. `unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTEST_ADDOPTS PYTEST_PLUGINS`;
-5. `export HOME=/root PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1`;
-6. refuse to grade, writing reward `0`, if the output directory is a symbolic
+4. `cd /tests`, writing reward `0` and exiting non-zero if that fails;
+5. `unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTEST_ADDOPTS PYTEST_PLUGINS`;
+6. `export HOME=/root PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1`;
+7. refuse to grade, writing reward `0`, if the output directory is a symbolic
    link or contains one. The agent owns `/workspace/output`, so a link there
    to a fixture that appears at grading time (for example
    `/tests/data/expected.json`) would let the root verifier compare the answer
    key with itself;
-7. invoke pytest as `python3 -I -m pytest` (also for any `--help` plugin probe),
+8. invoke pytest as `python3 -I -m pytest` (also for any `--help` plugin probe),
    never as a bare `pytest` or a plain `python3 -m pytest`.
 
 ```bash
+# Pin PATH first: an inherited PATH could put an agent-owned python3, find or
+# tee (for example under /opt/agent/.local/bin or an agent-owned venv) ahead
+# of the root-owned system tools.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 TESTS_DIR=/tests
 LOG_DIR="${LOG_DIR:-/logs/verifier}"
 # Freeze every process the agent left running. SIGSTOP cannot be caught, so a
-# background job cannot change the output or logs during grading. PID 1 is
-# skipped, and a stopped keepalive does not end the container.
-for _ in 1 2 3 4 5; do
-    all_stopped=1
-    for proc in /proc/[0-9]*; do
-        pid=${proc#/proc/}
-        [ "${pid}" = 1 ] && continue
-        [ "$(stat -c %U "${proc}" 2>/dev/null)" = agent ] || continue
-        state=$(sed 's/^.*) //' "${proc}/stat" 2>/dev/null | cut -d' ' -f1)
-        case "${state}" in T|t|Z|X|"") continue ;; esac
-        kill -STOP "${pid}" 2>/dev/null || true
-        all_stopped=0
+# background job cannot change the output or logs during grading. Match the
+# real or effective UID from /proc/PID/status: the /proc/PID owner can read
+# root for a process that made itself non-dumpable. PID 1 is skipped, and a
+# stopped keepalive does not end the container. If anything agent-owned is
+# still running after the last pass, refuse to grade.
+AGENT_UID=$(id -u agent 2>/dev/null || true)
+if [ -n "${AGENT_UID}" ]; then
+    all_stopped=0
+    for _ in $(seq 1 30); do
+        all_stopped=1
+        for proc in /proc/[0-9]*; do
+            pid=${proc#/proc/}
+            [ "${pid}" = 1 ] && continue
+            uids=$(awk '/^Uid:/ {print $2, $3; exit}' "${proc}/status" 2>/dev/null)
+            case " ${uids} " in *" ${AGENT_UID} "*) ;; *) continue ;; esac
+            state=$(awk '/^State:/ {print $2; exit}' "${proc}/status" 2>/dev/null)
+            case "${state}" in T|t|Z|X|"") continue ;; esac
+            kill -STOP "${pid}" 2>/dev/null || true
+            all_stopped=0
+        done
+        [ "${all_stopped}" = 1 ] && break
+        sleep 0.1
     done
-    [ "${all_stopped}" = 1 ] && break
-    sleep 0.2
-done
+    if [ "${all_stopped}" != 1 ]; then
+        echo "agent processes are still running; refusing to grade" >&2
+        mkdir -p "${LOG_DIR}"
+        rm -rf "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json"
+        echo "0" > "${LOG_DIR}/reward.txt"
+        exit 1
+    fi
+fi
 mkdir -p "${LOG_DIR}"
 rm -rf "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json" "${LOG_DIR}/pytest.log"
 if ! cd "${TESTS_DIR}"; then echo "0" > "${LOG_DIR}/reward.txt"; exit 1; fi
@@ -673,7 +697,7 @@ satisfy a rubric phrase such as "meaningful task name."
    - neither `test.sh` nor `solve.sh` may contain an install command;
    - `solve.sh` must tolerate `/app` as its working directory and must be
      executable, as must `test.sh`;
-   - `test.sh` must freeze agent processes, `rm -rf` stale `reward.txt`/`reward.json`/`pytest.log`, `cd /tests`, clear
+   - `test.sh` must pin `PATH`, freeze agent processes (failing closed), `rm -rf` stale `reward.txt`/`reward.json`/`pytest.log`, `cd /tests`, clear
      `PYTHONPATH`, set `HOME=/root` and `PYTHONNOUSERSITE=1`, and run
      `python3 -I -m pytest`, and refuse to grade a symlinked output. Apply the
      preamble if it is missing and the verifier uses only absolute paths (see
