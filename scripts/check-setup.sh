@@ -18,11 +18,11 @@ USAGE
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd -P)"
-# Probe the virtual environment created by ./scripts/setup.sh when it exists, so
-# this check reports on the interpreter that will hold the host dependencies.
+# Match the runner's interpreter selection, including custom virtual environments.
 VENV_PYTHON="${REPO_ROOT}/.venv/bin/python3"
 PYTHON_BIN="python3"
-if [[ -x "$VENV_PYTHON" ]]; then
+if [[ -x "$VENV_PYTHON" && -f "${REPO_ROOT}/.venv/pyvenv.cfg" ]] &&
+    python3 -c 'import sys; sys.exit(sys.prefix != sys.base_prefix)' 2>/dev/null; then
     PYTHON_BIN="$VENV_PYTHON"
 fi
 STRICT=0
@@ -133,17 +133,7 @@ check_required_command git "Source control" "Install Git; agent CLIs and task ha
 check_required_command make "Project shortcuts" "Install make or run the documented commands directly."
 check_required_command rg "Repository search" "Install ripgrep; the skills and reviews use rg."
 
-if [[ -x "$VENV_PYTHON" ]]; then
-    if [[ -n "${VIRTUAL_ENV:-}" ]]; then
-        pass_check "Project virtual environment is active: ${VIRTUAL_ENV}"
-    else
-        warn_check \
-            "Project virtual environment exists but is not active: ${REPO_ROOT}/.venv" \
-            "Run 'source ${REPO_ROOT}/.venv/bin/activate' before ./harbor_runner.py. This check probes the virtual environment directly, but the runner uses the python3 on your PATH."
-    fi
-else
-    info_check "No virtual environment at ${REPO_ROOT}/.venv; run ./scripts/setup.sh to create one. Checking the python3 on PATH instead."
-fi
+info_check "Harbor runner Python: $(command -v "$PYTHON_BIN")"
 
 if rich_version="$("$PYTHON_BIN" -c 'from importlib.metadata import version; print(version("rich"))' 2>/dev/null)"; then
     pass_check "Rich terminal UI: Python package rich ${rich_version}"

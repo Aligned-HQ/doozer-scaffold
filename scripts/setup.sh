@@ -273,7 +273,7 @@ if ((${#MANUAL_STEPS[@]} > 0)); then
     done
 fi
 
-printf '\nActivate the environment in every new shell before running the runner:\n'
+printf '\nTo use the environment for other commands or a custom --venv, run:\n'
 printf '    source %s/bin/activate\n' "$VENV_PATH"
 
 if ((SKIP_CHECK)); then
