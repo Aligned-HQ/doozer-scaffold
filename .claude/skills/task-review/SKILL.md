@@ -380,7 +380,12 @@ clear, material violation; otherwise give credit for a natural, solvable task.
   criterion requirements, including reproducibility, dependency behavior,
   runtime-image boundaries, hardcoded answers, malicious code, and obvious
   shortcuts. Keep security findings strict, but do not turn normal scientific
-  implementation choices into security findings.
+  implementation choices into security findings. Fail reward tampering paths:
+  a `tests/test.sh` that does not remove stale `reward.txt`/`reward.json`,
+  `cd /tests`, clear `PYTHONPATH`, set `HOME=/root` and `PYTHONNOUSERSITE=1`, and
+  run `python3 -I -m pytest`; or a Dockerfile that gives `agent` ownership of
+  `/logs`, `/logs/verifier`, or `/tests`, or leaves `/` or any directory at `777`.
+  Only `/logs/agent`, `/workspace`, and `/solution` may be agent-owned.
 - **Difficulty, novelty, agentic work, and scientific grounding**: Ask whether
   a real researcher could plausibly give this prompt to an agent and use the
   result. Credit meaningful domain judgment, interpretation, validation, and

@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "ec24b0a44fe62a22b51c8d0146ad79638e1e22afe5a36636142e1e37b80dd735"
+RELEASE = "e34a0c5ee298c80a54c81350bfc5dfc7dd0a7e970f841aff4ed5c87038a305f5"
 URL = f"https://storage.googleapis.com/workbench-688ed-doozer-review-rules/releases/{RELEASE}.json"
 MAX_BYTES = 1024 * 1024
 SKILLS = ("task-fixer", "task-review", "trajectory-review", "final-audit")

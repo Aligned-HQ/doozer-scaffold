@@ -327,6 +327,12 @@ any test fails, it scores 0. That is the whole grading mechanism.
 **What you write.** `task/tests/test_outputs.py` - pytest functions that open
 the produced files and check them. The scaffold's `task/tests/test.sh` already
 runs pytest and records the score, so leave it alone unless you have a reason.
+If you do change it, keep its isolation preamble: it deletes any stale
+`reward.txt` and `reward.json`, changes into `/tests`, clears `PYTHONPATH`, sets
+`HOME=/root` and `PYTHONNOUSERSITE=1`, and runs `python3 -I -m pytest`. The
+verifier runs as root right after the agent, and without those lines a
+`/workspace/pytest.py`, a `.pth` file in the agent's user site, or a reward file
+the agent wrote can decide the score.
 Put any answer key or private fixture in `task/tests/data/`; the agent never
 sees that folder, while everything in `task/environment/data/` is public.
 
@@ -388,6 +394,12 @@ required packages, including verifier-only packages such as `pytest`, at image
 build time from an approved offline base or vendored bundle. Keep verifier code,
 private fixtures, expected outputs, and solution files out of the image. A local
 `tests/Dockerfile` does not replace installing dependencies in the shared image.
+
+Keep the scaffold's permission block at the end of `environment/Dockerfile`.
+`/`, `/logs`, `/logs/verifier`, `/logs/artifacts` and `/tests` stay `root:root`
+mode `0755`. Only `/logs/agent`, `/workspace` and `/solution` belong to the
+`agent` user. Never give the agent all of `/logs`, which lets it pre-write
+`reward.json`, and never `chmod 777` a directory.
 
 ### 4.5 Complete `task.toml` deliberately
 

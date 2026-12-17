@@ -40,16 +40,20 @@ RUN python -m pip install --no-cache-dir --no-index \
 
 COPY data/ ${DATA_DIR}/
 
-# The sandbox runs one container and executes both the agent and the verifier
-# as this unprivileged user, so every directory either step writes to has to be
-# owned by it. That includes the whole /logs tree the harness collects from:
-# naming only ${LOG_DIR} leaves /logs itself root-owned, so the agent cannot
-# create /logs/agent and its output redirect fails before the solution runs.
-# The symptom is a trial that dies with no artifacts and no reward file.
+# The agent runs as the unprivileged user below; the verifier then runs as root
+# in the same container. The agent may write only /workspace, /solution (the
+# sandbox writes the solution there as this user) and /logs/agent. /, /logs,
+# /logs/verifier, /logs/artifacts and /tests stay root:root 0755: an
+# agent-owned /logs lets the solver pre-write reward.json, and an agent-owned
+# /tests lets it plant a conftest.py that pytest loads as root. Never chmod 777
+# a directory. Keep this block after every COPY into these paths.
 RUN useradd --create-home --home-dir /opt/agent --shell /bin/bash agent \
     && mkdir -p ${WORKSPACE_DIR} ${DATA_DIR} ${OUTPUT_DIR} ${SOLUTION_DIR} \
-        ${TESTS_DIR} /logs /logs/agent /logs/artifacts ${LOG_DIR} \
-    && chown -R agent:agent ${WORKSPACE_DIR} ${SOLUTION_DIR} ${TESTS_DIR} /logs
+        ${TESTS_DIR} /logs/agent /logs/artifacts ${LOG_DIR} \
+    && chown root:root / /logs ${LOG_DIR} /logs/artifacts ${TESTS_DIR} \
+    && chmod 0755 / /logs ${LOG_DIR} /logs/artifacts ${TESTS_DIR} \
+    && chown -R agent:agent ${WORKSPACE_DIR} ${SOLUTION_DIR} /logs/agent \
+    && chmod 0755 ${WORKSPACE_DIR} ${OUTPUT_DIR} ${SOLUTION_DIR} /logs/agent
 
 ENV HOME=/opt/agent
 USER agent
