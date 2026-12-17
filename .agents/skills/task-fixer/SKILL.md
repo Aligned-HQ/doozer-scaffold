@@ -32,8 +32,10 @@ never edit `instruction.md`, `solution/solve.py` (or any other solution file),
 `tests/test.sh`, verifier Python files, test thresholds, fixtures, or expected
 outputs. The content of existing solution and verifier entrypoints is
 read-only, but changing the executable bit on an existing required shell
-entrypoint is allowed. Do not create placeholder solution or test
-implementations. If a required repair would need scientific or verifier content
+entrypoint is allowed. The one content exception is the isolation and
+reward-reset preamble of `tests/test.sh` described in "Isolate the verifier
+entrypoint" below: apply it, and change nothing else in that file. Do not create
+placeholder solution or test implementations. If a required repair would need scientific or verifier content
 changed, report the blocker for the task author.
 
 ## Select the runtime
@@ -107,8 +109,167 @@ Do not assume `/logs/tests` is symlinked there; that alias is specific to the
 Google submission sandbox. For a script using `LOG_DIR`, set
 `[verifier.env].LOG_DIR = "/logs/verifier"` as needed. The directory must exist
 at execution time, even if a runtime mount replaces the image's log directory.
+`test.sh` must delete any existing `reward.txt` and `reward.json` before grading,
+so a file the agent wrote earlier is never collected.
 Priority is `reward.txt` (contains `1`), then `reward.json`
 (field `reward >= 1.0`), then the exit code. Prefer `reward.txt`.
+
+**Locked-down directories.** The agent runs as `agent` before the root
+verifier runs in the same container, so the agent must not be able to write any
+path the verifier trusts. In the final runtime stage, after every `COPY` into
+these paths and immediately before `USER agent`, set:
+
+| Path | Owner | Mode |
+|---|---|---|
+| `/` | `root:root` | `0755` |
+| `/logs`, `/logs/verifier`, `/logs/artifacts` | `root:root` | `0755` |
+| `/logs/agent` | `agent:agent` | `0755` |
+| `/tests` | `root:root` | `0755` |
+| `/workspace` (the directory itself) | `root:agent` | `1775` (group-writable, sticky) |
+| `/workspace/data` (recursive) | `root:root` | directories `0755`, files `0644` |
+| `/workspace/output`, other `/workspace` subdirectories, `/solution` (recursive) | `agent:agent` | `0755` on `/workspace/output` and `/solution` |
+
+```dockerfile
+RUN mkdir -p /workspace/data /workspace/output /solution /tests \
+        /logs/agent /logs/verifier /logs/artifacts \
+    && chown root:root / /logs /logs/verifier /logs/artifacts /tests \
+    && chmod 0755 / /logs /logs/verifier /logs/artifacts /tests \
+    && chown -R agent:agent /workspace /solution /logs/agent \
+    && chown root:agent /workspace \
+    && chmod 1775 /workspace \
+    && chown -R root:root /workspace/data \
+    && chmod -R u=rwX,go=rX /workspace/data \
+    && chmod 0755 /workspace/output /solution /logs/agent
+```
+
+Repair these defects whenever you find them: `chown -R agent ... /logs` (the
+solver can pre-write `reward.json`), an agent-owned `/logs/verifier` or `/tests`
+(the solver can plant a `conftest.py`), `chmod 777` or `a+w` on `/` or any
+system directory, any recursive `chmod -R 777`, an agent-writable
+`/workspace/data`, an agent-owned or world-writable `/workspace` (the solver
+could rewrite the inputs, or `mv` `data/` aside and replace it, before grading), and
+`/workspace` or `/solution` ownership or modes that differ from the table. Every task gets the same layout.
+
+**Isolate the verifier entrypoint.** `tests/test.sh` runs as root after the
+agent controlled `/workspace`, `/opt/agent`, and its environment. A user-site
+`.pth` hook under `/opt/agent/.local`, an inherited `PYTHONPATH`, or a
+`/workspace/pytest.py` can replace pytest or the verifier's imports. Before it
+runs pytest, `test.sh` must:
+
+1. `export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`
+   before calling any tool, so an agent-owned `python3`, `find`, or `tee` on an
+   inherited `PATH` never runs as root;
+2. freeze every process whose real or effective UID (from `/proc/PID/status`)
+   is `agent`'s, except PID 1, with `SIGSTOP`, and write reward `0` and exit
+   if any is still running after the last pass or there is no `agent` account.
+   Freeze only when `test.sh` runs as root (a non-root run would stop itself),
+   so a
+   background job cannot change the output or logs during grading. Stop, do not
+   kill: Harbor's keepalive may run as `agent`, and a stopped keepalive does
+   not end the container;
+3. `mkdir -p` the log directory and `rm -rf` its `reward.txt`, `reward.json`,
+   and `pytest.log` (a planted directory survives `rm -f`, and the root `tee`
+   would follow a symlinked log);
+4. `cd /tests`, writing reward `0` and exiting non-zero if that fails;
+5. `unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTEST_ADDOPTS PYTEST_PLUGINS`;
+6. `export HOME=/root PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1`;
+7. refuse to grade, writing reward `0`, if the output directory is a symbolic
+   link or contains one. The agent owns `/workspace/output`, so a link there
+   to a fixture that appears at grading time (for example
+   `/tests/data/expected.json`) would let the root verifier compare the answer
+   key with itself;
+8. invoke pytest as `python3 -I -m pytest` (also for any `--help` plugin probe),
+   never as a bare `pytest` or a plain `python3 -m pytest`.
+
+```bash
+# Pin PATH first: an inherited PATH could put an agent-owned python3, find or
+# tee (for example under /opt/agent/.local/bin or an agent-owned venv) ahead
+# of the root-owned system tools.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+TESTS_DIR=/tests
+LOG_DIR="${LOG_DIR:-/logs/verifier}"
+# Freeze every process the agent left running. SIGSTOP cannot be caught, so a
+# background job cannot change the output or logs during grading. Match the
+# real or effective UID from /proc/PID/status: the /proc/PID owner can read
+# root for a process that made itself non-dumpable. PID 1 is skipped, and a
+# stopped keepalive does not end the container. If anything agent-owned is
+# still running after the last pass, or there is no agent account to isolate,
+# refuse to grade. Freezing needs root; run as any other user it would stop
+# this script, and such a run is not isolated from the agent anyway.
+if [ "$(id -u)" != 0 ]; then
+    echo "test.sh is not running as root; skipping the agent-process freeze" >&2
+elif ! AGENT_UID=$(id -u agent 2>/dev/null); then
+    echo "no agent account to isolate; refusing to grade" >&2
+    mkdir -p "${LOG_DIR}"
+    rm -rf "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json"
+    echo "0" > "${LOG_DIR}/reward.txt"
+    exit 1
+else
+    all_stopped=0
+    for _ in $(seq 1 30); do
+        all_stopped=1
+        for proc in /proc/[0-9]*; do
+            pid=${proc#/proc/}
+            [ "${pid}" = 1 ] && continue
+            uids=$(awk '/^Uid:/ {print $2, $3; exit}' "${proc}/status" 2>/dev/null)
+            case " ${uids} " in *" ${AGENT_UID} "*) ;; *) continue ;; esac
+            state=$(awk '/^State:/ {print $2; exit}' "${proc}/status" 2>/dev/null)
+            case "${state}" in T|t|Z|X|"") continue ;; esac
+            kill -STOP "${pid}" 2>/dev/null || true
+            all_stopped=0
+        done
+        [ "${all_stopped}" = 1 ] && break
+        sleep 0.1
+    done
+    if [ "${all_stopped}" != 1 ]; then
+        echo "agent processes are still running; refusing to grade" >&2
+        mkdir -p "${LOG_DIR}"
+        rm -rf "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json"
+        echo "0" > "${LOG_DIR}/reward.txt"
+        exit 1
+    fi
+fi
+mkdir -p "${LOG_DIR}"
+rm -rf "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json" "${LOG_DIR}/pytest.log"
+if ! cd "${TESTS_DIR}"; then echo "0" > "${LOG_DIR}/reward.txt"; exit 1; fi
+unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTEST_ADDOPTS PYTEST_PLUGINS
+export HOME=/root PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+REWARD_PATH="${LOG_DIR}/reward.txt"
+OUTPUT_DIR="${OUTPUT_DIR:-/workspace/output}"
+if [ -L "${OUTPUT_DIR}" ] || [ -n "$(find -P "${OUTPUT_DIR}" -type l -print -quit 2>/dev/null)" ]; then
+    echo "agent output contains a symbolic link; refusing to grade" >&2
+    echo "0" > "${REWARD_PATH}"
+    exit 1
+fi
+python3 -I -m pytest -p no:cacheprovider "${TESTS_DIR}/test_outputs.py" -rA ...
+```
+
+This is the only content edit allowed in `tests/test.sh`. Keep the existing
+test files, pytest arguments, log paths, and reward logic.
+
+**Check the verifier for working-directory dependence first.** `cd /tests` and
+`python3 -I` change the working directory and drop it from `sys.path`. Before
+you apply the preamble, read `tests/test.sh` and every verifier Python file for
+relative file paths (for example `open("output/result.json")`,
+`Path("data/...")`, `pd.read_csv("expected.csv")`, or `os.getcwd()`) and for
+imports of modules that are not under `/tests` or installed in the image. If you
+find any, do not apply the preamble: you may not edit verifier logic, and the
+preamble would make the reference score 0. Report each file and line as an
+author blocker saying the verifier must use absolute paths built from
+`OUTPUT_DIR`, `TESTS_DIR`, or `Path(__file__).parent`.
+
+The preamble hides `PYTHONPATH`, `PYTHONUSERBASE`, and every user site, so a
+verifier that worked only because of them now fails. Before you apply it, find
+where the image installs pytest and each verifier import. Move any install that
+uses `--user`, `--target`, a `PYTHONPATH`-only directory, or only a virtualenv
+(even one put on `PATH` with `ENV`; Harbor may run `test.sh` with a minimal
+`PATH`) into the final image's system site-packages
+(`python3 -m pip install --no-cache-dir --no-index --find-links=... ` as root).
+This is a Dockerfile edit, so it is in scope. Then confirm
+`env -i PATH=/usr/bin:/bin HOME=/root python3 -I -c 'import pytest, <verifier modules>'`
+succeeds in the built image as root, or report the check as pending for the Docker stage. If the verifier
+imports a helper from `/workspace` or another agent-writable path, report it as
+a blocker for the author; do not move the helper yourself.
 
 **No runtime installs.** Pre-validation scans the archive for install commands
 and rejects the task before it runs if `test.sh` or `solve.sh` contain
@@ -367,7 +528,12 @@ satisfy a rubric phrase such as "meaningful task name."
      exists. Do not write a literal `/home/...` path in task files: the static
      host-path scan rejects it. Give
      `agent` read access to task inputs and write access to the required
-     workspace and output directories;
+     workspace and output directories, using exactly the "Locked-down
+     directories" layout: `/`, `/logs`, `/logs/verifier`, `/logs/artifacts`,
+     and `/tests` are `root:root` `0755`, `/workspace/data` is root-owned and
+     read-only, `/workspace` itself is `root:agent` `1775`; only `/logs/agent`,
+     `/workspace/output`, and `/solution` are owned by `agent`. Never `chown` all of `/logs` to `agent`
+     and never `chmod 777` a directory;
    - install dependencies and prepare permissions as root, then end the final
      runtime stage of `environment/Dockerfile` with `USER agent`. Keep
      `[agent].user = "agent"` and `[verifier].user = "root"` in `task.toml`;
@@ -541,7 +707,15 @@ satisfy a rubric phrase such as "meaningful task name."
      service state it creates has to be reset or handled on re-entry;
    - neither `test.sh` nor `solve.sh` may contain an install command;
    - `solve.sh` must tolerate `/app` as its working directory and must be
-     executable, as must `test.sh`.
+     executable, as must `test.sh`;
+   - `test.sh` must pin `PATH`, freeze agent processes (failing closed), `rm -rf` stale `reward.txt`/`reward.json`/`pytest.log`, `cd /tests`, clear
+     `PYTHONPATH`, set `HOME=/root` and `PYTHONNOUSERSITE=1`, and run
+     `python3 -I -m pytest`, and refuse to grade a symlinked output. Apply the
+     preamble if it is missing and the verifier uses only absolute paths (see
+     "Isolate the verifier entrypoint"), and make sure pytest and every verifier import
+     are in the system site-packages, so `python3 -I` can import them;
+   - the final image must match the "Locked-down directories" table. Fix the
+     Dockerfile when it does not.
 
    Report any of these as a blocker rather than editing the verifier or the
    solution. The executable proof belongs to the project smoke test, which runs
@@ -581,7 +755,10 @@ files changed, checks run, and remaining blockers. When run through
 
 - Never edit `instruction.md`, any file under `solution/`, or any verifier/test
   implementation. This includes `solve.py`, `solve.sh`, `tests/test.sh`, test
-  Python files, thresholds, fixtures, and expected outputs.
+  Python files, thresholds, fixtures, and expected outputs. The single exception
+  is the isolation and reward-reset preamble of `tests/test.sh`.
+- Never leave `/logs`, `/logs/verifier`, `/tests`, or `/` writable by `agent`,
+  and never leave a `777` directory in the image.
 - File mode changes on existing required shell entrypoints are allowed; never
   change their contents. Editing an existing reviewer `README.md`, Dockerfiles,
   data directories, `.gitkeep`, and approved vendored dependency files is allowed
