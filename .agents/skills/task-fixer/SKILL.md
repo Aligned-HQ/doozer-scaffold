@@ -156,23 +156,46 @@ agent controlled `/workspace`, `/opt/agent`, and its environment. A user-site
 `/workspace/pytest.py` can replace pytest or the verifier's imports. Before it
 runs pytest, `test.sh` must:
 
-1. `mkdir -p` the log directory and `rm -f` its `reward.txt` and `reward.json`;
-2. `cd /tests`, writing reward `0` and exiting non-zero if that fails;
-3. `unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTEST_ADDOPTS PYTEST_PLUGINS`;
-4. `export HOME=/root PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1`;
-5. refuse to grade, writing reward `0`, if the output directory is a symbolic
+1. freeze every process owned by `agent` except PID 1 with `SIGSTOP`, so a
+   background job cannot change the output or logs during grading. Stop, do not
+   kill: Harbor's keepalive may run as `agent`, and a stopped keepalive does
+   not end the container;
+2. `mkdir -p` the log directory and `rm -rf` its `reward.txt`, `reward.json`,
+   and `pytest.log` (a planted directory survives `rm -f`, and the root `tee`
+   would follow a symlinked log);
+3. `cd /tests`, writing reward `0` and exiting non-zero if that fails;
+4. `unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTEST_ADDOPTS PYTEST_PLUGINS`;
+5. `export HOME=/root PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1`;
+6. refuse to grade, writing reward `0`, if the output directory is a symbolic
    link or contains one. The agent owns `/workspace/output`, so a link there
    to a fixture that appears at grading time (for example
    `/tests/data/expected.json`) would let the root verifier compare the answer
    key with itself;
-6. invoke pytest as `python3 -I -m pytest` (also for any `--help` plugin probe),
+7. invoke pytest as `python3 -I -m pytest` (also for any `--help` plugin probe),
    never as a bare `pytest` or a plain `python3 -m pytest`.
 
 ```bash
 TESTS_DIR=/tests
 LOG_DIR="${LOG_DIR:-/logs/verifier}"
+# Freeze every process the agent left running. SIGSTOP cannot be caught, so a
+# background job cannot change the output or logs during grading. PID 1 is
+# skipped, and a stopped keepalive does not end the container.
+for _ in 1 2 3 4 5; do
+    all_stopped=1
+    for proc in /proc/[0-9]*; do
+        pid=${proc#/proc/}
+        [ "${pid}" = 1 ] && continue
+        [ "$(stat -c %U "${proc}" 2>/dev/null)" = agent ] || continue
+        state=$(sed 's/^.*) //' "${proc}/stat" 2>/dev/null | cut -d' ' -f1)
+        case "${state}" in T|t|Z|X|"") continue ;; esac
+        kill -STOP "${pid}" 2>/dev/null || true
+        all_stopped=0
+    done
+    [ "${all_stopped}" = 1 ] && break
+    sleep 0.2
+done
 mkdir -p "${LOG_DIR}"
-rm -f "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json"
+rm -rf "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json" "${LOG_DIR}/pytest.log"
 if ! cd "${TESTS_DIR}"; then echo "0" > "${LOG_DIR}/reward.txt"; exit 1; fi
 unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTEST_ADDOPTS PYTEST_PLUGINS
 export HOME=/root PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
@@ -650,7 +673,7 @@ satisfy a rubric phrase such as "meaningful task name."
    - neither `test.sh` nor `solve.sh` may contain an install command;
    - `solve.sh` must tolerate `/app` as its working directory and must be
      executable, as must `test.sh`;
-   - `test.sh` must remove stale `reward.txt`/`reward.json`, `cd /tests`, clear
+   - `test.sh` must freeze agent processes, `rm -rf` stale `reward.txt`/`reward.json`/`pytest.log`, `cd /tests`, clear
      `PYTHONPATH`, set `HOME=/root` and `PYTHONNOUSERSITE=1`, and run
      `python3 -I -m pytest`, and refuse to grade a symlinked output. Apply the
      preamble if it is missing and the verifier uses only absolute paths (see

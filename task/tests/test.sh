@@ -11,8 +11,28 @@ CTRF_PATH="${LOG_DIR}/ctrf.json"
 PYTEST_LOG="${LOG_DIR}/pytest.log"
 REWARD_PATH="${LOG_DIR}/reward.txt"
 
+# Freeze every process the agent left running. SIGSTOP cannot be caught, so a
+# background job cannot change the output or logs during grading. PID 1 is
+# skipped, and a stopped keepalive does not end the container.
+for _ in 1 2 3 4 5; do
+    all_stopped=1
+    for proc in /proc/[0-9]*; do
+        pid=${proc#/proc/}
+        [ "${pid}" = 1 ] && continue
+        [ "$(stat -c %U "${proc}" 2>/dev/null)" = agent ] || continue
+        state=$(sed 's/^.*) //' "${proc}/stat" 2>/dev/null | cut -d' ' -f1)
+        case "${state}" in T|t|Z|X|"") continue ;; esac
+        kill -STOP "${pid}" 2>/dev/null || true
+        all_stopped=0
+    done
+    [ "${all_stopped}" = 1 ] && break
+    sleep 0.2
+done
+
 mkdir -p "${LOG_DIR}"
-rm -f "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json"
+# rm -rf: a reward "file" planted as a directory survives rm -f, and tee
+# would follow a symlinked log.
+rm -rf "${LOG_DIR}/reward.txt" "${LOG_DIR}/reward.json" "${PYTEST_LOG}" "${CTRF_PATH}"
 
 if ! cd "${TESTS_DIR}"; then
     echo "0" > "${REWARD_PATH}"

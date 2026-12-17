@@ -327,7 +327,8 @@ any test fails, it scores 0. That is the whole grading mechanism.
 **What you write.** `task/tests/test_outputs.py` - pytest functions that open
 the produced files and check them. The scaffold's `task/tests/test.sh` already
 runs pytest and records the score, so leave it alone unless you have a reason.
-If you do change it, keep its isolation preamble: it deletes any stale
+If you do change it, keep its isolation preamble: it freezes any process the
+agent left running, deletes any stale
 `reward.txt` and `reward.json`, changes into `/tests`, clears `PYTHONPATH`, sets
 `HOME=/root` and `PYTHONNOUSERSITE=1`, refuses to grade a symlinked output, and
 runs `python3 -I -m pytest`. Open files in your tests only by absolute path
