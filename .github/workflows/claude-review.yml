@@ -1,0 +1,100 @@
+name: claude-review
+
+# Claude reviews each PR and posts inline comments. A deterministic CI parser
+# (.github/scripts/claude_review_gate.py) reads Claude's structured findings and
+# submits an APPROVE review only when there are zero critical/high findings.
+# Claude itself has no permission to approve.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  id-token: write
+
+jobs:
+  review:
+    # Forks get no secrets; drafts wait until they are ready for review.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Dismiss approvals from earlier runs
+        run: python3 .github/scripts/claude_review_gate.py dismiss --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER"
+
+      - name: Run Claude review
+        id: claude
+        uses: anthropics/claude-code-action@9eb012b6d0900c2b9eede65ee1758cec4d2973e9 # v1.0.270
+        with:
+          # Workload identity federation: the action exchanges this job's
+          # GitHub OIDC token (id-token: write) for a short-lived Anthropic
+          # token, so there is no API key secret. Rule `github-workloads`
+          # targets service account `github-ci-caller`.
+          anthropic_federation_rule_id: fdrl_01XMUxRTY3BP61vKfyEY1WwY
+          anthropic_organization_id: 584d306f-e810-47d2-a5b3-69eaabbc42b9
+          anthropic_service_account_id: svac_01SqgkVRpwz8FtCkEt4VCuwB
+          anthropic_workspace_id: wrkspc_019wTPM9zPozcDdeUSzemfXD
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            HEAD SHA: ${{ github.event.pull_request.head.sha }}
+
+            Review this pull request for correctness bugs, security problems,
+            and data loss. Read README.md for how the scaffold and its Harbor
+            task bundle are organized, and task/README.md for the task layout.
+            In the verifier (task/tests/test.sh and its setup), treat anything
+            that lets the agent tamper with its reward, logs, or hidden answer
+            key as security-critical. Flag secrets, credentials, or personal
+            data that should not be in the repository.
+
+            1. Get the diff with `gh pr diff ${{ github.event.pull_request.number }}`
+               and read the changed files for context.
+            2. For each real problem, post one inline comment on the exact
+               line with mcp__github_inline_comment__create_inline_comment.
+               Start the comment with the severity in brackets, for example
+               "[high]". Do not post a comment for praise or for a style nit
+               that a linter would catch.
+            3. Return every finding in the structured output.
+
+            Severity scale (be calibrated; a CI parser approves the PR when
+            there are zero critical or high findings):
+            - critical: data loss, security hole, secret exposure, or a change
+              that breaks production on deploy.
+            - high: a definite bug that gives wrong results or crashes on a
+              realistic input.
+            - medium: a probable bug or a risky edge case.
+            - low: a minor issue or a maintainability concern.
+            - nit: cosmetic.
+
+            Do not approve or request changes yourself. Only report findings.
+          claude_args: >-
+            --model claude-opus-5-5
+            --max-turns 40
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Read,Grep,Glob,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git diff:*),Bash(git log:*)"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["summary","findings"],"properties":{"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["severity","file","title"],"properties":{"severity":{"type":"string","enum":["critical","high","medium","low","nit"]},"file":{"type":"string"},"line":{"type":"integer"},"title":{"type":"string"},"details":{"type":"string"}}}}}}'
+
+      - name: Gate on Claude findings
+        if: always() && steps.claude.outcome != 'cancelled'
+        env:
+          CLAUDE_FINDINGS: ${{ steps.claude.outputs.structured_output }}
+        run: >-
+          python3 .github/scripts/claude_review_gate.py gate
+          --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" --sha "$HEAD_SHA"
